@@ -41,10 +41,10 @@ def login_screen(settings):
     else:
         st.write("ใช้บัญชี Google เพื่อเปิดสมุดมื้ออาหารของคุณ")
         code = st.query_params.get("code")
-        cancelled = st.query_params.get("error") or st.query_params.get("error_code")
-        if cancelled:
+        sign_in_error = st.query_params.get("error") or st.query_params.get("error_code")
+        if sign_in_error:
             st.query_params.clear()
-            st.info("ยกเลิกการเข้าสู่ระบบแล้ว คุณเริ่มใหม่ได้")
+            st.info("เข้าสู่ระบบไม่สำเร็จ กรุณาลองใหม่ หรือติดต่อผู้ดูแลหากยังพบปัญหา")
             code = None
         try:
             member = google_entry(settings, code)
