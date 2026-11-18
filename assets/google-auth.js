@@ -26,12 +26,19 @@ export default function ({parentElement, data, setTriggerValue}) {
   button.hidden = false;
   button.onclick = async () => {
     button.disabled = true;
+    let signInWindow = null;
     try {
       const local = location.protocol === "http:" && ["localhost", "127.0.0.1"].includes(location.hostname);
       if (!local && location.protocol !== "https:") throw new Error("HTTPS required");
       const base64url = (bytes) => btoa(String.fromCharCode(...bytes))
         .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
       const verifier = base64url(crypto.getRandomValues(new Uint8Array(48)));
+      sessionStorage.setItem(key, JSON.stringify({verifier, time: Date.now()}));
+      if (window.self !== window.top) {
+        // Streamlit Cloud embeds the app in a sandbox that permits popups, not top-level navigation.
+        signInWindow = window.open("about:blank", "_blank");
+        if (!signInWindow) throw new Error("Popup blocked");
+      }
       const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
       const next = new URL("/auth/v1/authorize", data.project);
       next.searchParams.set("provider", "google");
@@ -39,11 +46,17 @@ export default function ({parentElement, data, setTriggerValue}) {
       next.searchParams.set("code_challenge", base64url(new Uint8Array(digest)));
       next.searchParams.set("code_challenge_method", "s256");
       next.searchParams.set("prompt", "select_account");
-      sessionStorage.setItem(key, JSON.stringify({verifier, time: Date.now()}));
-      location.assign(next.href);
+      if (signInWindow) {
+        signInWindow.location.replace(next.href);
+        announce("กรุณาดำเนินการเข้าสู่ระบบในแท็บใหม่");
+      } else {
+        location.assign(next.href);
+      }
     } catch {
+      if (signInWindow) signInWindow.close();
+      sessionStorage.removeItem(key);
       button.disabled = false;
-      announce("เริ่มเข้าสู่ระบบไม่ได้ กรุณาเปิดเว็บโดยตรงและอนุญาตพื้นที่จัดเก็บของแท็บนี้");
+      announce("เริ่มเข้าสู่ระบบไม่ได้ กรุณาอนุญาตป๊อปอัปและพื้นที่จัดเก็บของเบราว์เซอร์");
     }
   };
 }
