@@ -81,7 +81,7 @@ def connect(page):
     st.text(current.email)
     st.button("ออกจากระบบ", on_click=logout)
     store = PersonalStore(settings, current)
-    return JournalAccount(current.user_id, settings, store.save, store.read, store.reserve)
+    return JournalAccount(current.user_id, settings, store.save, store.read, store.reserve, store.add_photo)
 
 
 def main():

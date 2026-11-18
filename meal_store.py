@@ -1,4 +1,6 @@
 """Immutable meal records shared by the standalone lab and authenticated journal."""
+import base64
+import binascii
 from datetime import date
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from uuid import UUID
@@ -13,6 +15,18 @@ SUMMARY_FIELDS = ("id", "user_id", "meal_date", "meal_type", "menu_name", *NUTRI
 
 class StorageError(RuntimeError):
     """A status message safe to show in the app without exposing credentials."""
+
+
+def _photo(value):
+    if not isinstance(value, str) or len(value) > 400_000:
+        raise StorageError("รูปอาหารมีขนาดไม่เหมาะสม กรุณาเลือกรูปใหม่")
+    try:
+        data = base64.b64decode(value, validate=True)
+        if not data.startswith(b"\xff\xd8\xff") or not data.endswith(b"\xff\xd9"):
+            raise ValueError
+    except (ValueError, binascii.Error):
+        raise StorageError("เปิดรูปอาหารไม่ได้ กรุณาเลือกรูปใหม่") from None
+    return value
 
 
 def _summary(meal):
@@ -70,6 +84,8 @@ def save_record(meal, owner, connections, database):
     if not isinstance(items, list) or not items or any(not isinstance(x, dict) for x in items):
         raise StorageError("กรุณาใส่รายละเอียดวัตถุดิบของมื้ออาหาร")
     details = {"ingredients": items}
+    if meal.get("photo_jpeg"):
+        details["photo_jpeg"] = _photo(meal["photo_jpeg"])
     if "health_advice" in meal:
         details["health_advice"] = meal["health_advice"]
     meal_id = summary["id"]
@@ -81,7 +97,10 @@ def save_record(meal, owner, connections, database):
             try:
                 collection.insert_one(document)
             except DuplicateKeyError:
-                if collection.find_one({"_id": meal_id, "summary.user_id": owner}) != document:
+                existing = collection.find_one({"_id": meal_id, "summary.user_id": owner})
+                if existing and "photo_jpeg" not in details:
+                    existing = {**existing, "details": {k: v for k, v in existing["details"].items() if k != "photo_jpeg"}}
+                if existing != document:
                     raise StorageError("รหัสมื้อนี้มีข้อมูลอื่นอยู่แล้ว กรุณาตรวจรหัสและรายการเดิม")
             _request("POST", endpoint, {**headers, "Prefer": "resolution=ignore-duplicates,return=minimal"},
                      params={"on_conflict": "id"}, json={**summary, "mongo_detail_id": meal_id})
@@ -114,3 +133,30 @@ def read_day(user_id, meal_date, connections, database):
     except PyMongoError:
         raise StorageError("อ่านรายละเอียดมื้อจาก MongoDB ไม่ได้") from None
     return meals
+
+
+def attach_photo(meal_id, owner, photo, connections, database):
+    """Add a photo to an existing owner-scoped meal without altering its summary."""
+    try:
+        meal_id = str(UUID(str(meal_id)))
+    except (ValueError, TypeError, AttributeError):
+        raise StorageError("ไม่พบรหัสมื้ออาหาร") from None
+    photo = _photo(photo)
+    endpoint, headers, client = connections()
+    try:
+        with client:
+            rows = _request("GET", endpoint, headers, params={"id": f"eq.{meal_id}", "user_id": f"eq.{owner}", "select": "*"})
+            if len(rows) != 1:
+                raise StorageError("ไม่พบมื้ออาหารของบัญชีนี้")
+            collection = client[database].meal_details
+            query = {"_id": meal_id, "summary.user_id": owner}
+            _join(rows[0], collection.find_one(query))
+            collection.update_one({**query, "details.photo_jpeg": {"$exists": False}},
+                                  {"$set": {"details.photo_jpeg": photo}})
+            document = collection.find_one(query)
+            result = _join(rows[0], document)
+            if result.get("photo_jpeg") != photo:
+                raise StorageError("มื้อนี้มีรูปอยู่แล้ว กรุณาโหลดข้อมูลใหม่")
+            return result
+    except PyMongoError:
+        raise StorageError("บันทึกรูปอาหารใน MongoDB ไม่สำเร็จ กรุณาลองอีกครั้ง") from None

@@ -8,6 +8,7 @@ from pathlib import Path
 import streamlit as st
 
 from nutrition import estimate, sample_result
+from meal_store import StorageError, _photo
 
 
 ASSETS = Path(__file__).resolve().parent / "assets"
@@ -54,9 +55,14 @@ def _ingredients(row):
 def show_meals(rows, *, demo):
     items = []
     for row in rows:
-        # Only the two known demo photos ship with the app. Saved live meals have no photo.
         thumbnail = row.get("thumbnail") if demo else None
         photo = _thumbnail(thumbnail) if thumbnail in {"banana.jpg", "demo-chicken.webp"} else ""
+        if not demo and row.get("photo_jpeg"):
+            try:
+                encoded = _photo(row["photo_jpeg"])
+                photo = f'<img class="gj-thumb" alt="รูปอาหาร" src="data:image/jpeg;base64,{encoded}">'
+            except StorageError:
+                pass
         attribution = ""
         if thumbnail == "banana.jpg":
             attribution = ('<small><a href="https://commons.wikimedia.org/wiki/File:Banana-Single.jpg">'

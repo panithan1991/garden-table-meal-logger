@@ -7,7 +7,7 @@ from pymongo import MongoClient
 from pymongo.errors import PyMongoError
 
 from accounts import AccountError, verified_user
-from meal_store import StorageError, read_day, save_record
+from meal_store import StorageError, attach_photo, read_day, save_record
 
 
 DATABASE = "dads5001_meal_logger"
@@ -61,6 +61,9 @@ class PersonalStore:
 
     def read(self, day):
         return read_day(self._require_owner(), day, self._connections, DATABASE)
+
+    def add_photo(self, meal_id, photo):
+        return attach_photo(meal_id, self._require_owner(), photo, self._connections, DATABASE)
 
     def reserve(self):
         """Reserve each attempted Make invocation atomically before transmitting the photo."""

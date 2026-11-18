@@ -1,6 +1,7 @@
 """Garden Table meal journal and its offline demonstration."""
 import base64
 import hashlib
+import io
 import re
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -12,6 +13,7 @@ from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 import streamlit as st
+from PIL import Image
 
 import garden
 from diary import example_meals, show_meals
@@ -26,6 +28,7 @@ class JournalAccount:
     save: Callable
     read: Callable
     reserve: Callable
+    add_photo: Callable | None = None
 
 
 def escape_markdown(value):
@@ -34,6 +37,17 @@ def escape_markdown(value):
 
 ROOT = Path(__file__).resolve().parent
 SAMPLE = ROOT / "assets" / "banana.jpg"
+
+
+def meal_photo(jpeg):
+    """Create a bounded thumbnail for the owner's private meal history."""
+    with Image.open(io.BytesIO(jpeg)) as image:
+        image.thumbnail((512, 512))
+        output = io.BytesIO()
+        image.save(output, format="JPEG", quality=75, optimize=True)
+    return base64.b64encode(output.getvalue()).decode("ascii")
+
+
 def today_bangkok():
     return datetime.now(ZoneInfo("Asia/Bangkok")).date()
 
@@ -104,7 +118,7 @@ def record_meal(demo, user_id, state, account):
     with right:
         st.markdown("#### ตรวจรูปอาหาร")
         if not demo:
-            st.caption("เมื่อกดวิเคราะห์ รูปที่ลดขนาดแล้วจะถูกส่งไปยัง Make และผู้ให้บริการ Vision AI")
+            st.caption("เมื่อกดวิเคราะห์ รูปที่ลดขนาดแล้วจะถูกส่งไปยัง Make และผู้ให้บริการ Vision AI และรูปย่อจะเก็บในประวัติมื้อส่วนตัว")
         if jpeg is None:
             st.info("เลือกรูปก่อน เพื่อดูรายการอาหารและปรับปริมาณที่กิน")
             return
@@ -172,6 +186,8 @@ def record_meal(demo, user_id, state, account):
                 return
             state["pending"] = {**nutrition, "id": meal_id, "user_id": user_id,
                                 "meal_date": meal_date.isoformat(), "meal_type": meal_type}
+            if not demo:
+                state["pending"]["photo_jpeg"] = meal_photo(jpeg)
             persist(demo, state, account)
 
 
@@ -238,6 +254,22 @@ def daily_dashboard(demo, user_id, account, goals, chosen):
     garden.meal_heading(chosen, today_bangkok())
     if rows:
         show_meals(rows, demo=demo)
+        missing_photos = [row for row in rows if not row.get("photo_jpeg")]
+        if not demo and account.add_photo and missing_photos:
+            with st.expander("เพิ่มรูปให้มื้อที่บันทึกแล้ว"):
+                selected = st.selectbox("เลือกมื้ออาหาร", missing_photos,
+                                        format_func=lambda row: f"{row['meal_type']} · {row['menu_name']}")
+                upload = st.file_uploader("เลือกรูปอาหารของมื้อนี้", type=["jpg", "jpeg", "png"],
+                                          help="เลือกรูป JPG หรือ PNG ขนาดไม่เกิน 8 MB", key=f"existing_photo_{selected['id']}")
+                if upload and st.button("บันทึกรูปมื้อนี้", key=f"save_photo_{selected['id']}"):
+                    try:
+                        photo = meal_photo(prepare_image(upload.getvalue()))
+                        account.add_photo(selected["id"], photo)
+                        st.session_state.live_days.pop(cache_key, None)
+                        st.session_state.reload_day = cache_key
+                        st.rerun()
+                    except (StorageError, ValueError, OSError) as error:
+                        st.error(str(error) if isinstance(error, StorageError) else "เปิดรูปอาหารไม่ได้ กรุณาเลือกรูปใหม่")
     else:
         st.info("ยังไม่มีมื้ออาหารในวันที่เลือก กด “บันทึกมื้ออาหาร” เพื่อเพิ่มมื้อแรก")
     if preview:
