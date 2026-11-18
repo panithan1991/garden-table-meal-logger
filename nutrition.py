@@ -16,6 +16,10 @@ BANANA = {"total_calories": 89.0, "protein_g": 1.09, "carbs_g": 22.84, "fat_g": 
 FDC = "https://api.nal.usda.gov/fdc/v1"
 
 
+class NutritionReferenceError(ValueError):
+    """A nutrition reference could not be retrieved or matched."""
+
+
 def prepare_image(raw):
     if not raw or len(raw) > 8 * 1024**2:
         raise ValueError("Image exceeds 8 MB.")
@@ -71,8 +75,14 @@ def _usda_get(path, key, **params):
                                 timeout=(6, 20), allow_redirects=False)
         response.raise_for_status()
         return response.json()
+    except requests.HTTPError as error:
+        if error.response is not None and error.response.status_code == 429:
+            raise NutritionReferenceError(
+                "USDA จำกัดจำนวนคำขอชั่วคราว กรุณารอให้โควตากลับมา หรือให้ผู้ดูแลตั้งค่า USDA API key ฟรี"
+            ) from None
+        raise NutritionReferenceError("USDA ตอบกลับผิดพลาด กรุณาลองใหม่ภายหลัง") from None
     except (ValueError, requests.RequestException):
-        raise ValueError("USDA could not return a food reference. Check quota before retrying.") from None
+        raise NutritionReferenceError("ติดต่อข้อมูลโภชนาการของ USDA ไม่สำเร็จ กรุณาลองใหม่ภายหลัง") from None
 
 
 @lru_cache(maxsize=128)
@@ -83,7 +93,7 @@ def _reference(query, key):
     else:
         results = _usda_get("foods/search", key, query=query, dataType="Foundation,SR Legacy", pageSize=1)
         if not results.get("foods"):
-            raise ValueError(f"No USDA reference for {query}.")
+            raise NutritionReferenceError(f"ไม่พบข้อมูลอ้างอิง USDA สำหรับ {query} กรุณาตรวจรายการวัตถุดิบ")
         fdc_id = int(results["foods"][0]["fdcId"])
     food = _usda_get(f"food/{fdc_id}", key)
     per100 = {}
@@ -96,7 +106,7 @@ def _reference(query, key):
                 per100[name] = float(match["amount"])
                 break
         if name not in per100:
-            raise ValueError(f"USDA does not list {name} for {query}.")
+            raise NutritionReferenceError(f"ข้อมูล USDA สำหรับ {query} ไม่ครบ กรุณาตรวจรายการวัตถุดิบ")
     return fdc_id, food["description"], per100
 
 

@@ -16,7 +16,7 @@ import streamlit as st
 import garden
 from diary import example_meals, show_meals
 from meal_store import StorageError
-from nutrition import analyze, estimate, prepare_image, sample_result
+from nutrition import NutritionReferenceError, analyze, estimate, prepare_image, sample_result
 
 
 @dataclass(repr=False)
@@ -164,6 +164,9 @@ def record_meal(demo, user_id, state, account):
             try:
                 with st.spinner("กำลังคำนวณสารอาหาร…"):
                     nutrition = estimate({**analysis, "ingredients": scaled}, {} if demo else account.settings, demo=demo)
+            except NutritionReferenceError as error:
+                st.error(str(error))
+                return
             except Exception:
                 st.error("ยังคำนวณสารอาหารไม่ได้ กรุณาตรวจรายการวัตถุดิบและข้อมูล USDA")
                 return
