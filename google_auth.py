@@ -2,6 +2,7 @@
 import re
 from pathlib import Path
 
+import requests
 import streamlit as st
 from streamlit.components.v2 import component
 
@@ -27,7 +28,21 @@ def exchange(settings, code, verifier):
     return _session(settings, result)
 
 
+@st.cache_data(ttl=30, max_entries=4, show_spinner=False)
+def provider_ready(project, publishable):
+    # /settings exposes enabled providers without reading any user's session.
+    try:
+        response = requests.get(project + "/auth/v1/settings", headers={"apikey": publishable},
+                                timeout=(4, 6), allow_redirects=False)
+        return response.status_code == 200 and response.json().get("external", {}).get("google") is True
+    except (requests.RequestException, ValueError, AttributeError):
+        return False
+
+
 def google_entry(settings, code=None):
+    if not code and not provider_ready(settings["supabase_url"], settings["publishable_key"]):
+        st.info("การเข้าสู่ระบบด้วย Google ยังไม่พร้อมใช้งาน คุณลองบันทึกมื้อในโหมดสาธิตได้")
+        return None
     event = _BRIDGE(data={"project": settings["supabase_url"], "callback": bool(code)},
                     key="garden_google_callback" if code else "garden_google_start",
                     on_proof_change=lambda: None)
