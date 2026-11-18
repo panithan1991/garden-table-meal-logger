@@ -1,0 +1,287 @@
+"""Garden Table meal journal and its offline demonstration."""
+import base64
+import hashlib
+import re
+from dataclasses import dataclass
+from datetime import date, datetime
+from functools import partial
+from html import escape
+from pathlib import Path
+from typing import Callable
+from uuid import uuid4
+from zoneinfo import ZoneInfo
+
+import streamlit as st
+
+import garden
+from diary import example_meals, show_meals
+from meal_store import StorageError
+from nutrition import analyze, estimate, prepare_image, sample_result
+
+
+@dataclass(repr=False)
+class JournalAccount:
+    user_id: str
+    settings: dict
+    save: Callable
+    read: Callable
+    reserve: Callable
+
+
+def escape_markdown(value):
+    return re.sub(r"([\\`*_{}\[\]()<>#!|~])", r"\\\1", str(value))
+
+
+ROOT = Path(__file__).resolve().parent
+SAMPLE = ROOT / "assets" / "banana.jpg"
+def today_bangkok():
+    return datetime.now(ZoneInfo("Asia/Bangkok")).date()
+
+MEAL_TYPES = ["มื้อเช้า", "มื้อกลางวัน", "มื้อเย็น", "ของว่าง"]
+NUTRIENTS = [
+    ("total_calories", "พลังงาน", "kcal", 2000),
+    ("protein_g", "โปรตีน", "g", 75),
+    ("carbs_g", "คาร์โบไฮเดรต", "g", 250),
+    ("fat_g", "ไขมัน", "g", 65),
+]
+
+
+def selected_photo(demo, scope, state):
+    upload = st.file_uploader(
+        "อัปโหลดรูปอาหาร", type=["jpg", "jpeg", "png"],
+        help="เลือกรูป JPG หรือ PNG ขนาดไม่เกิน 8 MB", key=f"photo_{scope}",
+    )
+    if st.button("ใช้ภาพกล้วยตัวอย่าง", key=f"sample_{scope}", disabled=not SAMPLE.is_file()):
+        state["sample_selected"] = True
+        state["ignored_upload"] = upload.file_id if upload else None
+    if upload is not None and upload.file_id != state.get("ignored_upload"):
+        raw = upload.getvalue()
+        is_sample = SAMPLE.is_file() and raw == SAMPLE.read_bytes()
+    elif state.get("sample_selected") and SAMPLE.is_file():
+        raw, is_sample = SAMPLE.read_bytes(), True
+    else:
+        return None
+    try:
+        jpeg = prepare_image(raw)
+    except (ValueError, OSError):
+        st.error("เปิดภาพนี้ไม่ได้ กรุณาเลือกรูป JPG หรือ PNG ที่อ่านได้")
+        return None
+    if is_sample:
+        st.image(jpeg, width=300)
+    else:
+        encoded = base64.b64encode(jpeg).decode("ascii")
+        st.html(f'<img alt="รูปมื้ออาหารที่เลือก" style="max-width:100%;width:300px;height:auto" src="data:image/jpeg;base64,{encoded}">')
+    if is_sample:
+        st.caption("[ภาพกล้วยโดย Evan-Amos](https://commons.wikimedia.org/wiki/File:Banana-Single.jpg) · [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/)")
+    if demo and not is_sample:
+        st.info("โหมดสาธิตใช้ภาพกล้วยตัวอย่าง ส่วนการวิเคราะห์รูปของคุณใช้ได้ในโหมดเชื่อมต่อจริง")
+        return None
+    return jpeg
+
+
+def record_meal(demo, user_id, state, account):
+    scope = f"{user_id}_{state.setdefault('generation', 0)}"
+    st.subheader("บันทึกมื้ออาหาร")
+    if state.get("pending"):
+        st.warning("มื้อนี้รอยืนยันการบันทึก กดอีกครั้งเพื่อใช้ข้อมูลและรหัสมื้อเดิม")
+        if st.button("ลองบันทึกมื้อเดิมอีกครั้ง", key=f"retry_{scope}", type="primary"):
+            persist(demo, state, account)
+        return
+    if state.get("saved"):
+        saved = state["saved"]
+        st.success(f"บันทึก {escape_markdown(saved['menu_name'])} แล้ว · ประมาณ {saved['total_calories']:,.0f} kcal")
+        if not demo:
+            st.caption("ตรวจพบยอดสรุปใน Supabase และรายละเอียดใน MongoDB แล้ว")
+        st.button("ดูสรุปของวันที่บันทึก", type="primary", on_click=open_diary,
+                  args=(user_id, saved["meal_date"]), key=f"view_{scope}")
+        if st.button("เริ่มบันทึกมื้อใหม่", key=f"again_{scope}"):
+            open_record(user_id)
+            st.rerun()
+        return
+    left, right = st.columns([4, 6], gap="large")
+    with left:
+        jpeg = selected_photo(demo, scope, state)
+    with right:
+        st.markdown("#### ตรวจรูปอาหาร")
+        if not demo:
+            st.caption("เมื่อกดวิเคราะห์ รูปที่ลดขนาดแล้วจะถูกส่งไปยัง Make และผู้ให้บริการ Vision AI")
+        if jpeg is None:
+            st.info("เลือกรูปก่อน เพื่อดูรายการอาหารและปรับปริมาณที่กิน")
+            return
+        photo_hash = hashlib.sha256(jpeg).hexdigest()
+        if state.get("hash") != photo_hash:
+            state.pop("analysis", None)
+            state.update(hash=photo_hash, meal_id=str(uuid4()))
+        if "analysis" not in state:
+            if not demo and not account.settings.get("live_enabled"):
+                st.warning("ยังไม่ได้เปิดการวิเคราะห์ภาพในโควตาฟรี คุณยังเปิดประวัติที่เคยบันทึกได้")
+                return
+            label = "ดูผลตัวอย่าง" if demo else "ส่งรูปให้ Make วิเคราะห์"
+            eligible = True
+            if not demo and account.settings.get("auth_ready"):
+                eligible = st.checkbox("ฉันอายุ 18 ปีขึ้นไป และกำลังใช้การวิเคราะห์จากประเทศไทย",
+                                       key=f"vision_eligible_{scope}")
+            consent = demo or st.checkbox(
+                "ฉันยินยอมส่งรูปอาหารจานนี้ให้ Make และ Gemini เพื่อประมาณรายการวัตถุดิบ",
+                key=f"consent_{scope}_{photo_hash}", help="ใช้รูปที่มีแต่อาหาร งดส่งใบหน้า ชื่อ หรือข้อมูลสุขภาพส่วนตัว ผู้ให้บริการ Gemini Free อาจตรวจรูปและใช้ปรับปรุงบริการ",
+            )
+            if st.button(label, key=f"analyze_{scope}", type="primary", disabled=not (consent and eligible)):
+                try:
+                    with st.spinner("กำลังอ่านรายการอาหารจากรูป…"):
+                        if demo:
+                            state["analysis"] = sample_result()
+                        else:
+                            account.reserve()
+                            state["analysis"] = analyze(jpeg, account.settings)
+                except StorageError as error:
+                    st.error(str(error))
+                except Exception:
+                    st.error("ยังไม่ได้ผลวิเคราะห์ กรุณาตรวจการเชื่อมต่อ Make และประวัติการทำงานก่อนลองอีกครั้ง")
+            if "analysis" not in state:
+                return
+        analysis = state["analysis"]
+        st.html(f"<h4>{escape(analysis['menu_name'])}</h4>")
+        st.caption("ตรวจน้ำหนักของวัตถุดิบทั้งจาน แล้วเลือกสัดส่วนที่คุณกินจริง")
+        meal_id = state["meal_id"]
+        with st.form(f"review_{meal_id}"):
+            meal_type = st.selectbox("ประเภทมื้อ", MEAL_TYPES, index=3)
+            meal_date = st.date_input("วันที่กิน", value=today_bangkok(), max_value=today_bangkok())
+            ingredients = []
+            for index, ingredient in enumerate(analysis["ingredients"]):
+                grams = st.number_input(
+                    f"{escape_markdown(ingredient['item'])} (กรัม)", min_value=0.0, max_value=10000.0,
+                    value=float(ingredient["grams"]), step=1.0, key=f"{meal_id}_g{index}",
+                )
+                ingredients.append({**ingredient, "grams": grams})
+            portion = st.slider("ปริมาณที่กินจากจานนี้ (%)", 1, 100, 100)
+            submitted = st.form_submit_button("ยืนยันและบันทึกมื้อนี้", type="primary")
+        if submitted:
+            scaled = [{**item, "grams": round(item["grams"] * portion / 100, 2)}
+                      for item in ingredients if item["grams"] > 0]
+            if not scaled:
+                st.error("กรุณาใส่น้ำหนักที่กินอย่างน้อยหนึ่งรายการ")
+                return
+            try:
+                with st.spinner("กำลังคำนวณสารอาหาร…"):
+                    nutrition = estimate({**analysis, "ingredients": scaled}, {} if demo else account.settings, demo=demo)
+            except Exception:
+                st.error("ยังคำนวณสารอาหารไม่ได้ กรุณาตรวจรายการวัตถุดิบและข้อมูล USDA")
+                return
+            state["pending"] = {**nutrition, "id": meal_id, "user_id": user_id,
+                                "meal_date": meal_date.isoformat(), "meal_type": meal_type}
+            persist(demo, state, account)
+
+
+def persist(demo, state, account):
+    meal = state["pending"]
+    if demo:
+        saved = {**meal, "thumbnail": "banana.jpg"}
+        st.session_state.demo_meals[meal["id"]] = saved
+    else:
+        try:
+            with st.spinner("กำลังบันทึกและอ่านกลับจากฐานข้อมูล…"):
+                saved = account.save(meal)
+        except StorageError:
+            st.error("ยังยืนยันการบันทึกทั้งสองฐานไม่ได้ ข้อมูลมื้อนี้ยังรอให้ลองบันทึกอีกครั้ง")
+            return
+        st.session_state.live_days.pop((account.user_id, meal["meal_date"]), None)
+        st.session_state.reload_day = (account.user_id, meal["meal_date"])
+    state.pop("pending")
+    state["saved"] = saved
+    st.rerun()
+
+
+def open_diary(user_id, meal_date):
+    st.session_state[f"day_{user_id}"] = date.fromisoformat(meal_date)
+    st.session_state.journal_page = "daily"
+
+
+def open_record(user_id):
+    draft = st.session_state.setdefault(f"draft_{user_id}", {})
+    if draft.get("saved"):
+        generation = draft["generation"] + 1
+        draft.clear()
+        draft["generation"] = generation
+    st.session_state.journal_page = "record"
+
+
+def daily_dashboard(demo, user_id, account, goals, chosen):
+    garden.hero(chosen, today_bangkok(), partial(open_record, user_id))
+    day = chosen.isoformat()
+    preview = False
+    if demo:
+        rows = [r for r in st.session_state.demo_meals.values()
+                if r["user_id"] == user_id and r["meal_date"] == day]
+        preview = chosen == today_bangkok() and not st.session_state.demo_meals
+        if preview:
+            rows = example_meals()
+    else:
+        cache_key = (user_id, day)
+        refresh = st.button("อ่านข้อมูลจากฐานข้อมูล", key="live_refresh")
+        if refresh or st.session_state.get("reload_day") == cache_key or (account.settings.get("auth_ready") and cache_key not in st.session_state.live_days):
+            st.session_state.pop("reload_day", None)
+            try:
+                st.session_state.live_days[cache_key] = account.read(day)
+            except StorageError:
+                st.session_state.live_days.pop(cache_key, None)
+                st.error("อ่านข้อมูลมื้อนี้ไม่ได้ กรุณาตรวจการเชื่อมต่อฐานข้อมูลแล้วลองอีกครั้ง")
+                return
+        if cache_key not in st.session_state.live_days:
+            st.info("กดอ่านข้อมูลจากฐานข้อมูลเพื่อดูมื้อที่บันทึกจริงของวันที่เลือก")
+            return
+        rows = st.session_state.live_days[cache_key]
+    totals = {k: sum(float(row[k]) for row in rows) for k, *_ in NUTRIENTS}
+    garden.summary(totals, goals)
+    garden.meal_heading(chosen, today_bangkok())
+    if rows:
+        show_meals(rows, demo=demo)
+    else:
+        st.info("ยังไม่มีมื้ออาหารในวันที่เลือก กด “บันทึกมื้ออาหาร” เพื่อเพิ่มมื้อแรก")
+    if preview:
+        st.caption("สองมื้อนี้เป็นตัวอย่าง เมื่อคุณบันทึกมื้อแรก หน้านี้จะแสดงเฉพาะมื้อที่คุณทดลองบันทึก")
+
+
+def show_journal(connect, *, public=False, on_mode_change=None):
+    garden.apply_theme()
+    st.session_state.setdefault("demo_meals", {})
+    st.session_state.setdefault("live_days", {})
+    st.session_state.setdefault("journal_page", "daily")
+    page = st.container()
+    with st.expander("วันที่ โหมดใช้งาน และเป้าหมายรายวัน"):
+        mode = st.radio("โหมดใช้งาน", ["สาธิต", "เชื่อมต่อจริง"], horizontal=True, key="journal_mode", on_change=on_mode_change)
+        demo = mode == "สาธิต"
+        account = None if demo else connect(page)
+        user_id = "demo-user" if demo else account.user_id
+        chosen = st.date_input("เลือกวันที่", value=today_bangkok(), max_value=today_bangkok(), key=f"day_{user_id}")
+        if demo:
+            st.caption("โหมดสาธิตเก็บมื้อที่ทดลองบันทึกไว้ในเซสชันนี้")
+        else:
+            st.caption("ประวัติมื้ออาหารของบัญชีที่กำลังใช้งาน")
+        goals = {}
+        for column, (field, label, unit, target) in zip(st.columns(4), NUTRIENTS):
+            goals[field] = column.number_input(f"เป้าหมาย{label} ({unit})", min_value=1, value=target,
+                                               key=f"goal_{user_id}_{field}")
+
+    with page:
+        garden.masthead(chosen, demo)
+        if public and demo:
+            st.button("เปิดสมุดมื้ออาหารส่วนตัว", key="personal_journal_link",
+                      on_click=lambda: st.session_state.update(journal_mode="เชื่อมต่อจริง"))
+        if st.session_state.journal_page == "record":
+            st.button("กลับไปหน้าสรุป", on_click=open_diary, args=(user_id, chosen.isoformat()),
+                      icon=":material/arrow_back:")
+            state = st.session_state.setdefault(f"draft_{user_id}", {})
+            record_meal(demo, user_id, state, account)
+        else:
+            daily_dashboard(demo, user_id, account, goals, chosen)
+    with st.expander("การทำงานของระบบ"):
+        st.subheader("จากรูปหนึ่งจานสู่ยอดรวมรายวัน")
+        for title, body in [
+            ("Streamlit", "เลือกภาพอาหาร ระบุวันที่และประเภทมื้อ"),
+            ("Make และ Vision AI", "อ่านภาพและเสนอรายการวัตถุดิบพร้อมน้ำหนักโดยประมาณ"),
+            ("USDA FoodData Central", "เทียบค่าต่อ 100 กรัม แล้วคำนวณตามปริมาณที่ยืนยัน"),
+            ("MongoDB และ Supabase", "MongoDB เก็บวัตถุดิบ ส่วน Supabase เก็บยอดรายมื้อ ทั้งสองรายการเชื่อมด้วยรหัสมื้อเดียวกัน"),
+            ("Dashboard", "อ่านยอดสรุปและรายละเอียดกลับมาให้ดูตามวัน"),
+        ]:
+            st.markdown(f"**{title}** · {body}")
+        st.caption("ค่าที่ได้เป็นค่าประมาณ โดยเฉพาะจานที่มีน้ำมันหรือเครื่องปรุงซ่อนอยู่")

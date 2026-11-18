@@ -1,0 +1,25 @@
+.streamlit/secrets.toml
+.env
+.env.*
+*.pem
+*.key
+__pycache__/
+.pytest_cache/
+*.log
+*.aux
+*.out
+*.xdv
+# Local teaching materials and administration
+proposal/
+make-setup.md
+design-qa.md
+account-qa.md
+credential_transfer.py
+cloud_setup.py
+lab_app.py
+setup.ps1
+pipeline.py
+storage.py
+migrate_details.py
+tests/live_personal.py
+meal_logs.sql

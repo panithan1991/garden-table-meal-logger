@@ -1,0 +1,7 @@
+streamlit>=1.51,<2
+requests>=2.32.5,<3
+Pillow>=12,<13
+pymongo>=4.10,<5
+dnspython>=2.6,<3
+tzdata>=2024.1
+keyring>=25,<26; sys_platform == "win32"

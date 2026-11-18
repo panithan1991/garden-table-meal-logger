@@ -1,0 +1,266 @@
+:root {
+    --gj-paper: #fcf6eb;
+    --gj-ink: #173a21;
+    --gj-muted: #59634f;
+    --gj-copper: #ac532f;
+    --gj-line: #dfcbb0;
+    --gj-track: #e8dac4;
+    --gj-serif: Georgia, "Times New Roman", "Leelawadee UI", Tahoma, serif;
+    --gj-thai: "Leelawadee UI", Tahoma, Arial, sans-serif;
+}
+
+[data-testid="stAppViewContainer"] {
+    background: var(--gj-paper);
+    color: var(--gj-ink);
+}
+
+[data-testid="stHeader"] { background-color: var(--gj-paper); }
+
+[data-testid="stMainBlockContainer"] {
+    max-width: 96rem;
+    padding: 3.35rem clamp(.8rem, 2.8vw, 3.2rem) 3rem;
+}
+
+.gj-masthead, .gj-summary, .gj-meals, .gj-meal-heading {
+    color: var(--gj-ink);
+    font-family: var(--gj-thai);
+}
+
+.gj-masthead {
+    display: flex;
+    align-items: center;
+    gap: clamp(.65rem, 1.55vw, 1.6rem);
+    min-height: 2.8rem;
+    padding: .15rem .15rem .22rem;
+}
+
+.gj-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: .58rem;
+    white-space: nowrap;
+    font: 700 clamp(1.4rem, 2.55vw, 2.4rem)/1.1 var(--gj-serif);
+    letter-spacing: -.035em;
+}
+
+.gj-brand img { width: 1.15em; height: 1em; object-fit: contain; }
+.gj-rule { min-width: 1rem; height: 1px; background: var(--gj-copper); flex: 1; }
+.gj-masthead time { font-weight: 650; font-size: clamp(.86rem, 1.5vw, 1.25rem); white-space: nowrap; }
+
+.gj-mode {
+    border-radius: 99px;
+    background: #f5ddc6;
+    color: #703819;
+    padding: .29rem .87rem;
+    font: 650 clamp(.76rem, 1.07vw, .97rem)/1.5 var(--gj-thai);
+    white-space: nowrap;
+}
+
+.st-key-garden_hero {
+    background-color: #0e2f22;
+    background-repeat: no-repeat;
+    background-size: cover;
+    background-position: center;
+    justify-content: center;
+    align-items: flex-start;
+    min-height: clamp(15.5rem, 27vw, 25.2rem);
+    padding: clamp(1.35rem, 4.45vw, 4.3rem);
+    gap: clamp(1rem, 1.7vw, 1.6rem);
+}
+
+h1.gj-hero-title {
+    color: #fffaf0;
+    font: 700 clamp(2.55rem, 5.5vw, 5.15rem)/1.35 var(--gj-thai);
+    margin: 0;
+    padding: 0;
+    letter-spacing: -.036em;
+    text-shadow: 0 2px 6px #10281e55;
+    overflow-wrap: anywhere;
+}
+
+.st-key-garden_hero [data-testid="stButton"] button {
+    background-color: var(--gj-paper);
+    color: var(--gj-ink);
+    border: 1px solid #eddfcc;
+    border-radius: .9rem;
+    min-height: 2.9rem;
+    padding: .58rem 1.2rem;
+    font-family: var(--gj-thai);
+}
+
+.st-key-garden_hero [data-testid="stButton"] button p {
+    color: inherit;
+    font: 700 clamp(1.02rem, 1.65vw, 1.52rem)/1.5 var(--gj-thai);
+}
+
+.st-key-garden_hero button [data-testid="stIconMaterial"] { color: var(--gj-copper); }
+.st-key-garden_hero [data-testid="stButton"] button:hover { background: #fffdf7; border-color: #bf6b40; }
+.st-key-garden_hero button:focus-visible, .gj-meal summary:focus-visible {
+    outline: 3px solid #cb7431;
+    outline-offset: 3px;
+}
+
+.gj-summary {
+    display: grid;
+    grid-template-columns: .88fr 1.12fr;
+    align-items: center;
+    gap: clamp(1.25rem, 3.1vw, 3rem);
+    padding: clamp(.55rem, 1.8vw, 1.8rem) .15rem;
+}
+
+.gj-energy, .gj-macros { min-width: 0; }
+.gj-energy { display: grid; gap: clamp(.6rem, 1.15vw, 1.1rem); }
+.gj-energy-value { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .7rem; }
+.gj-energy-value strong, .gj-energy-value span, .gj-macro-amount, .gj-kcal {
+    font-family: var(--gj-serif);
+    font-variant-numeric: lining-nums tabular-nums;
+}
+
+.gj-energy-value strong { font-size: clamp(3.65rem, 7.2vw, 7.2rem); line-height: .98; letter-spacing: -.06em; }
+.gj-energy-value span { font-size: clamp(1.28rem, 2.4vw, 2.5rem); font-weight: 600; line-height: 1.35; }
+.gj-energy-value > * { max-width: 100%; overflow-wrap: anywhere; }
+
+.gj-macros {
+    display: grid;
+    gap: clamp(.58rem, 1.12vw, 1.14rem);
+    border-left: 1px solid var(--gj-line);
+    padding-left: clamp(1.1rem, 3.15vw, 3.15rem);
+}
+
+.gj-macro {
+    display: grid;
+    grid-template-columns: minmax(3.65rem, auto) minmax(1.85rem, 1fr) minmax(6rem, auto);
+    align-items: center;
+    gap: clamp(.6rem, 1.25vw, 1.25rem);
+}
+
+.gj-macro-label { font-size: clamp(1rem, 1.65vw, 1.53rem); font-weight: 700; }
+.gj-macro-amount { font-size: clamp(1rem, 1.59vw, 1.5rem); font-weight: 600; text-align: right; overflow-wrap: anywhere; }
+.gj-bar {
+    --gj-fill: #52792f;
+    color: var(--gj-fill);
+    background: var(--gj-track);
+    width: 100%;
+    height: clamp(.65rem, 1.25vw, 1.18rem);
+    border: 0;
+    border-radius: 100px;
+    overflow: hidden;
+    display: block;
+    appearance: none;
+    -webkit-appearance: none;
+}
+
+.gj-bar::-webkit-progress-bar { background: var(--gj-track); border-radius: 100px; }
+.gj-bar::-webkit-progress-value { background: var(--gj-fill); border-radius: 100px; }
+.gj-bar::-moz-progress-bar { background: var(--gj-fill); border-radius: 100px; }
+.gj-calories { height: clamp(.85rem, 1.55vw, 1.45rem); }
+.gj-protein { --gj-fill: #ba613f; }
+.gj-carbs { --gj-fill: #d99229; }
+.gj-fat { --gj-fill: #829956; }
+
+h2.gj-meal-heading {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    margin: .25rem 0 0;
+    padding: 0;
+    font-size: clamp(1.35rem, 2.2vw, 2.05rem);
+    font-weight: 700;
+    line-height: 1.45;
+}
+
+.gj-meal { border-bottom: 1px solid var(--gj-line); }
+.gj-meal summary {
+    display: flex;
+    align-items: center;
+    gap: clamp(.8rem, 2vw, 2rem);
+    min-height: 3.9rem;
+    padding: .48rem .15rem;
+    color: var(--gj-ink);
+    cursor: pointer;
+    list-style: none;
+}
+
+.gj-meal summary::-webkit-details-marker { display: none; }
+.gj-meal summary:hover, .gj-meal[open] summary { background-color: #f5ecdc; }
+.gj-thumb { width: clamp(5.5rem, 13vw, 12rem); height: clamp(3.6rem, 5.75vw, 5.6rem); object-fit: cover; border-radius: .68rem; }
+.gj-dish { min-width: 0; display: grid; gap: .1rem; overflow-wrap: anywhere; }
+.gj-dish strong { font-weight: 680; font-size: clamp(1.05rem, 1.7vw, 1.59rem); line-height: 1.45; }
+.gj-dish small { font-size: .86rem; color: var(--gj-muted); }
+.gj-kcal { margin-left: auto; text-align: right; font-size: clamp(1.2rem, 2.8vw, 2.45rem); font-weight: 700; line-height: 1.25; }
+.gj-kcal small { font: inherit; font-size: .67em; }
+.gj-detail { padding: .6rem 0 1.15rem; overflow-x: auto; }
+.gj-detail table { width: 100%; border-collapse: collapse; }
+.gj-detail :is(td, th) { padding: .55rem .65rem; border: 1px solid var(--gj-line); text-align: start; }
+.gj-detail th { background: #f2e8d8; color: var(--gj-ink); }
+.gj-detail a { color: #326243; text-underline-offset: .15em; }
+
+@media (min-width: 721px) {
+    [data-testid="stMainBlockContainer"] {
+        --gj-gutter: clamp(.8rem, 2.8vw, 3.2rem);
+        padding-top: 2.4rem;
+    }
+    .gj-masthead { min-height: 3.25rem; }
+    .gj-masthead time { font-size: clamp(1rem, 1.65vw, 1.52rem); }
+    .gj-mode { font-size: clamp(.85rem, 1.17vw, 1.12rem); }
+    .gj-masthead time {
+        padding-right: clamp(.8rem, 1.35vw, 1.35rem);
+        border-right: 1px solid var(--gj-copper);
+    }
+    .st-key-garden_hero {
+        width: calc(100% + var(--gj-gutter) + var(--gj-gutter));
+        max-width: none;
+        margin-inline: calc(0rem - var(--gj-gutter));
+        padding-inline: clamp(2.3rem, 4.7vw, 4.6rem);
+    }
+    h1.gj-hero-title { font-size: clamp(3rem, 6.85vw, 6.5rem); line-height: 1.22; }
+    .st-key-garden_hero [data-testid="stButton"] button {
+        min-width: clamp(15.2rem, 26.5vw, 25rem);
+        min-height: clamp(3.65rem, 5.5vw, 5.25rem);
+        border-radius: 1.25rem;
+        padding: .7rem 1.4rem;
+        gap: .8rem;
+    }
+    .st-key-garden_hero [data-testid="stButton"] button p { font-size: clamp(1.2rem, 2.2vw, 2.15rem); }
+    .st-key-garden_hero button [data-testid="stIconMaterial"] { font-size: clamp(1.7rem, 3vw, 2.8rem); }
+    .gj-energy-value strong { font-size: clamp(4.3rem, 8.3vw, 8.05rem); }
+    .gj-energy-value span { font-size: clamp(1.65rem, 3.04vw, 3rem); }
+    .gj-macro { grid-template-columns: minmax(4.55rem, auto) minmax(1.85rem, 1fr) minmax(7rem, auto); }
+    .gj-macro-label { font-size: clamp(1.18rem, 1.95vw, 1.77rem); }
+    .gj-macro-amount { font-size: clamp(1.13rem, 1.88vw, 1.8rem); }
+    h2.gj-meal-heading { font-size: clamp(1.55rem, 2.48vw, 2.4rem); }
+    .gj-thumb { width: clamp(6.5rem, 16.2vw, 15.7rem); height: clamp(4rem, 6.6vw, 6.5rem); }
+    .gj-dish strong { font-size: clamp(1.25rem, 2.15vw, 2.05rem); }
+    .gj-kcal { font-size: clamp(1.5rem, 3.2vw, 3.15rem); }
+    .gj-kcal small { font-size: .76em; }
+}
+
+@media (max-width: 720px) {
+    [data-testid="stMainBlockContainer"] { padding: 3.1rem .85rem 2rem; }
+    .gj-masthead { gap: .55rem; flex-wrap: wrap; }
+    .gj-brand { font-size: clamp(1.15rem, 4.6vw, 1.55rem); margin-right: auto; gap: .3rem; }
+    .gj-masthead .gj-rule { display: none; }
+    .gj-masthead time { font-size: .8rem; }
+    .gj-mode { font-size: .72rem; padding: .24rem .54rem; }
+    .st-key-garden_hero { min-height: 13rem; padding: 1.3rem; background-position: 45% center; }
+    h1.gj-hero-title { font-size: clamp(2rem, 7vw, 3.2rem); }
+    .gj-summary { grid-template-columns: minmax(0, 1fr); gap: 1.1rem; padding: .55rem .08rem .5rem; }
+    .gj-macros { border-left: 0; padding: .9rem 0 0; border-top: 1px solid var(--gj-line); }
+    .gj-energy-value strong { font-size: 3.9rem; }
+    .gj-energy-value span { font-size: 1.46rem; }
+    .gj-macro { grid-template-columns: 3.65rem minmax(2rem, 1fr) minmax(6rem, auto); }
+    .gj-kcal { max-width: 35%; overflow-wrap: anywhere; }
+}
+
+@media (max-width: 360px) {
+    .gj-thumb { width: 4.4rem; height: 3.1rem; }
+    .gj-masthead time { font-size: .75rem; }
+    .gj-mode { font-size: .68rem; }
+}
+
+/* Streamlit keeps a fixed 60px header even in minimal toolbar mode. When
+   native controls exist, leave them their own row above the journal. */
+body:has(.gj-masthead) [data-testid="stHeader"] { background: transparent; }
+body:has(.gj-masthead) [data-testid="stMainBlockContainer"] { padding-top: .5rem; }
+body:has(.gj-masthead):has([data-testid="stHeader"] :is(button, a[href], [role="button"]))
+    [data-testid="stMainBlockContainer"] { padding-top: calc(60px + .45rem); }
