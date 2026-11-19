@@ -1,4 +1,6 @@
 """Garden Table: an offline demo and a separate, authenticated personal journal."""
+from secrets import token_hex
+
 import streamlit as st
 
 import garden
@@ -6,6 +8,7 @@ from accounts import (
     DISPLAY_NAME_MAX_LENGTH, AccountError, SessionEnded, active_session,
     public_settings, save_display_name, sign_out,
 )
+import browser_session as browser
 from google_auth import google_entry
 from journal_ui import ROOT, JournalAccount, show_journal, today_bangkok
 from public_storage import PersonalStore
@@ -21,13 +24,27 @@ def reset_view(mode="สาธิต", *, session=None, notice=None):
         st.session_state.account_notice = notice
 
 
-def logout():
+def browser_command(op, marker):
+    st.session_state.browser_command = {"op": op, "marker": marker, "id": token_hex(12)}
+
+
+def end_session(settings, mode, notice, *, logout=False):
     current = st.session_state.get("member")
-    try:
-        if current:
-            sign_out(public_settings(), current)
-    finally:
-        reset_view(notice="ออกจากระบบแล้ว")
+    marker = st.session_state.get("browser_marker")
+    if marker:
+        try:
+            browser.forget_browser(settings, marker)
+        except AccountError:
+            notice = "ออกจากแท็บนี้แล้ว แต่ยังยืนยันการล้างเซสชันที่จำไว้ไม่ได้"
+    if logout and current:
+        sign_out(settings, current)
+    reset_view(mode, notice=notice)
+    if marker:
+        browser_command("clear", marker)
+
+
+def logout():
+    end_session(public_settings(), "สาธิต", "ออกจากระบบแล้ว", logout=True)
 
 
 def on_mode_change():
@@ -43,6 +60,8 @@ def login_screen(settings):
         st.info("กำลังเตรียมระบบสมาชิก ระหว่างนี้คุณลองบันทึกมื้อในโหมดสาธิตได้")
     else:
         st.write("ใช้บัญชี Google เพื่อเปิดสมุดมื้ออาหารของคุณ")
+        if browser.enabled(settings):
+            st.caption(f"แอปจะจำการเข้าสู่ระบบในเบราว์เซอร์นี้สูงสุด {browser.SESSION_DAYS} วัน กดออกจากระบบเมื่อใช้เครื่องร่วมกัน")
         code = st.query_params.get("code")
         sign_in_error = st.query_params.get("error") or st.query_params.get("error_code")
         if sign_in_error:
@@ -84,15 +103,15 @@ def profile_form(settings, current):
                 st.rerun()
 
 
-def connect(page):
-    settings = public_settings()
+def connect(page, settings):
     current = st.session_state.get("member")
-    if current is None:
+    marker = st.session_state.get("browser_marker")
+    if current is None and not marker:
         with page:
             login_screen(settings)
         st.stop()
     try:
-        current = active_session(settings, current)
+        current = browser.restore_browser(settings, marker) if marker else active_session(settings, current)
     except SessionEnded:
         st.session_state.session_ended = True
         st.rerun()
@@ -100,30 +119,75 @@ def connect(page):
         with page:
             st.warning(str(error))
             st.button("ตรวจบัญชีอีกครั้ง")
-            st.button("ออกจากระบบ", on_click=logout)
+            st.button("ออกจากระบบ / Sign out", on_click=logout)
         st.stop()
     st.session_state.member = current
     with page:
         profile_form(settings, current)
-    st.button("ออกจากระบบ", on_click=logout)
+        st.button("ออกจากระบบ / Sign out", on_click=logout)
     # ผูกการอ่านและบันทึกมื้อกับบัญชีที่ผ่านการยืนยัน
     store = PersonalStore(settings, current)
     return JournalAccount(current.user_id, settings, store.save, store.read, store.reserve, store.add_photo,
                           monthly_quota=store.monthly_quota)
 
 
+def finish_sign_in(settings, member):
+    reset_view("เชื่อมต่อจริง", session=member)
+    if browser.enabled(settings):
+        try:
+            marker = browser.remember_browser(settings, member)
+        except AccountError:
+            st.session_state.account_notice = "เข้าสู่ระบบแล้ว แต่ขณะนี้จำการเข้าสู่ระบบให้เปิดกลับมาไม่ได้"
+        else:
+            st.session_state.browser_marker = marker
+            browser_command("save", marker)
+
+
+def sync_browser(settings, callback):
+    if not browser.enabled(settings):
+        return
+    command = st.session_state.get("browser_command")
+    result = browser.browser_sync(settings, command)
+    if result is None:
+        return
+    marker = result.get("marker", "")
+    known = st.session_state.get("browser_marker")
+    if command:
+        if result.get("receipt") != command["id"]:
+            return
+        st.session_state.pop("browser_command")
+        if command["op"] == "save" and (not result.get("ok") or marker != known):
+            st.session_state.pop("browser_marker", None)
+            try:
+                browser.forget_browser(settings, command["marker"])
+            except AccountError:
+                pass
+            st.session_state.account_notice = "เบราว์เซอร์นี้บันทึกการเข้าสู่ระบบไม่ได้"
+        return
+    if callback:
+        return
+    if known and known != marker:
+        reset_view(notice="การเข้าสู่ระบบในเบราว์เซอร์นี้สิ้นสุดแล้ว")
+    elif marker and not st.session_state.get("member"):
+        st.session_state.browser_marker = marker
+        st.session_state.journal_mode = "เชื่อมต่อจริง"
+
+
 def main():
     st.set_page_config(page_title="AI Meal Logger · Garden Table", page_icon=ROOT / "assets" / "meal-leaves.webp",
                        layout="wide", initial_sidebar_state="collapsed")
-    if any(k in st.query_params for k in ("code", "error", "error_code")):
+    settings = public_settings()
+    callback = any(k in st.query_params for k in ("code", "error", "error_code"))
+    if callback:
         st.session_state.journal_mode = "เชื่อมต่อจริง"
     if st.session_state.get("session_ended"):
-        reset_view("เชื่อมต่อจริง", notice="เซสชันสิ้นสุดแล้ว กรุณาเข้าสู่ระบบอีกครั้ง")
+        end_session(settings, "เชื่อมต่อจริง", "เซสชันสิ้นสุดแล้ว กรุณาเข้าสู่ระบบอีกครั้ง")
     if st.session_state.get("next_member") is not None:
-        reset_view("เชื่อมต่อจริง", session=st.session_state.next_member)
+        finish_sign_in(settings, st.session_state.next_member)
+    sync_browser(settings, callback)
     if notice := st.session_state.pop("account_notice", None):
         st.info(notice)
-    show_journal(connect, public=True, on_mode_change=on_mode_change)
+    show_journal(lambda page: connect(page, settings), public=True, on_mode_change=on_mode_change)
 
 
 if __name__ == "__main__":
