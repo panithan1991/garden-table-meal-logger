@@ -19,6 +19,7 @@ import garden
 from diary import example_meals, show_meals
 from meal_store import StorageError
 from nutrition import NutritionReferenceError, analyze, estimate, prepare_image, sample_result
+from public_storage import MonthlyQuota, MonthlyQuotaExceeded
 
 
 @dataclass(repr=False)
@@ -29,6 +30,7 @@ class JournalAccount:
     read: Callable
     reserve: Callable
     add_photo: Callable | None = None
+    monthly_quota: Callable[[], MonthlyQuota] | None = None
 
 
 def escape_markdown(value):
@@ -93,6 +95,18 @@ def selected_photo(demo, scope, state):
     return jpeg
 
 
+def show_monthly_quota(panel, quota):
+    summary = (
+        f"**โควตาวิเคราะห์รูปเดือนนี้ของทั้งแอป** · "
+        f"ใช้ไป **{quota.used:,} จาก {quota.limit:,} ครั้ง** · เหลือ **{quota.remaining:,} ครั้ง**"
+    )
+    if quota.remaining == 0:
+        panel.warning(summary + "\n\nโควตาวิเคราะห์รูปรายเดือนของ Garden Table หมดแล้ว "
+                      "คุณยังบันทึกมื้อที่วิเคราะห์แล้วและเปิดประวัติมื้ออาหารได้")
+    else:
+        panel.info(summary)
+
+
 def record_meal(demo, user_id, state, account):
     scope = f"{user_id}_{state.setdefault('generation', 0)}"
     st.subheader("บันทึกมื้ออาหาร")
@@ -117,8 +131,21 @@ def record_meal(demo, user_id, state, account):
         jpeg = selected_photo(demo, scope, state)
     with right:
         st.markdown("#### ตรวจรูปอาหาร")
+        quota_panel = None
+        quota = None
         if not demo:
             st.caption("เมื่อกดวิเคราะห์ รูปที่ลดขนาดแล้วจะถูกส่งไปยัง Make และผู้ให้บริการ Vision AI และรูปย่อจะเก็บในประวัติมื้อส่วนตัว")
+            if account.settings.get("live_enabled") and account.monthly_quota is not None:
+                quota_panel = st.empty()
+                st.caption("ทุกบัญชีใช้โควตารวมร่วมกัน เริ่มนับใหม่วันที่ 1 เวลา 00:00 น. ตามเวลาไทย")
+                try:
+                    quota = account.monthly_quota()
+                except StorageError as error:
+                    quota_panel.warning(str(error))
+                else:
+                    show_monthly_quota(quota_panel, quota)
+                if quota is None or quota.remaining == 0:
+                    st.button("ตรวจโควตาอีกครั้ง", key=f"quota_refresh_{scope}")
         if jpeg is None:
             st.info("เลือกรูปก่อน เพื่อดูรายการอาหารและปรับปริมาณที่กิน")
             return
@@ -139,14 +166,20 @@ def record_meal(demo, user_id, state, account):
                 "ฉันยินยอมส่งรูปอาหารจานนี้ให้ Make และ Gemini เพื่อประมาณรายการวัตถุดิบ",
                 key=f"consent_{scope}_{photo_hash}", help="ใช้รูปที่มีแต่อาหาร งดส่งใบหน้า ชื่อ หรือข้อมูลสุขภาพส่วนตัว ผู้ให้บริการ Gemini Free อาจตรวจรูปและใช้ปรับปรุงบริการ",
             )
-            if st.button(label, key=f"analyze_{scope}", type="primary", disabled=not (consent and eligible)):
+            has_quota = quota_panel is None or (quota is not None and quota.remaining > 0)
+            if st.button(label, key=f"analyze_{scope}", type="primary", disabled=not (consent and eligible and has_quota)):
                 try:
                     with st.spinner("กำลังอ่านรายการอาหารจากรูป…"):
                         if demo:
                             state["analysis"] = sample_result()
                         else:
-                            account.reserve()
+                            reserved = account.reserve()
+                            if quota_panel is not None:
+                                show_monthly_quota(quota_panel, reserved)
                             state["analysis"] = analyze(jpeg, account.settings)
+                except MonthlyQuotaExceeded:
+                    # อ่านยอดล่าสุดเมื่อผู้ใช้อื่นส่งรูปตัดหน้า
+                    st.rerun()
                 except StorageError as error:
                     st.error(str(error))
                 except Exception:
@@ -170,6 +203,7 @@ def record_meal(demo, user_id, state, account):
             portion = st.slider("ปริมาณที่กินจากจานนี้ (%)", 1, 100, 100)
             submitted = st.form_submit_button("ยืนยันและบันทึกมื้อนี้", type="primary")
         if submitted:
+            # ใช้สัดส่วนที่กินจริงกับน้ำหนักของวัตถุดิบทั้งจาน
             scaled = [{**item, "grams": round(item["grams"] * portion / 100, 2)}
                       for item in ingredients if item["grams"] > 0]
             if not scaled:
@@ -184,6 +218,7 @@ def record_meal(demo, user_id, state, account):
             except Exception:
                 st.error("ยังคำนวณสารอาหารไม่ได้ กรุณาตรวจรายการวัตถุดิบและข้อมูล USDA")
                 return
+            # เก็บร่างมื้อพร้อมรหัสเดิมไว้เผื่อบันทึกซ้ำ
             state["pending"] = {**nutrition, "id": meal_id, "user_id": user_id,
                                 "meal_date": meal_date.isoformat(), "meal_type": meal_type}
             if not demo:

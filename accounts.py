@@ -10,6 +10,9 @@ import streamlit as st
 from streamlit.errors import StreamlitSecretNotFoundError
 
 
+DEFAULT_ANALYSIS_MONTHLY_LIMIT = 333
+
+
 class AccountError(RuntimeError):
     """Safe user-facing auth error; never include HTTP response bodies."""
 
@@ -44,6 +47,10 @@ def public_settings():
             except Exception:
                 value = None
         result[name] = str(value or "").strip()
+    raw_limit = str(section.get("analysis_monthly_limit") or os.getenv("MEAL_ANALYSIS_MONTHLY_LIMIT", "")).strip()
+    result["analysis_monthly_limit"] = (
+        int(raw_limit) if re.fullmatch(r"[1-9][0-9]{0,17}", raw_limit) else DEFAULT_ANALYSIS_MONTHLY_LIMIT
+    )
     result["supabase_url"] = result["supabase_url"].rstrip("/")
     result["auth_ready"] = bool(
         re.fullmatch(r"https://[a-z0-9]{20}\.supabase\.co", result["supabase_url"])

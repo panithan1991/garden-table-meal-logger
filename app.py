@@ -80,8 +80,10 @@ def connect(page):
     st.session_state.member = current
     st.text(current.email)
     st.button("ออกจากระบบ", on_click=logout)
+    # ผูกการอ่านและบันทึกมื้อกับบัญชีที่ผ่านการยืนยัน
     store = PersonalStore(settings, current)
-    return JournalAccount(current.user_id, settings, store.save, store.read, store.reserve, store.add_photo)
+    return JournalAccount(current.user_id, settings, store.save, store.read, store.reserve, store.add_photo,
+                          monthly_quota=store.monthly_quota)
 
 
 def main():

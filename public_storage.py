@@ -1,18 +1,35 @@
 """Authenticated summaries in Supabase and owner-scoped details in MongoDB Atlas."""
+from dataclasses import dataclass
 from datetime import datetime
 from urllib.parse import parse_qsl, urlsplit
 from zoneinfo import ZoneInfo
 
-from pymongo import MongoClient
-from pymongo.errors import PyMongoError
+from pymongo import MongoClient, ReturnDocument
+from pymongo.errors import DuplicateKeyError, PyMongoError
 
-from accounts import AccountError, verified_user
+from accounts import AccountError, DEFAULT_ANALYSIS_MONTHLY_LIMIT, verified_user
 from meal_store import StorageError, attach_photo, read_day, save_record
 
 
 DATABASE = "dads5001_meal_logger"
-USER_CALLS_PER_DAY = 2
-APP_CALLS_PER_MONTH = 40
+
+
+@dataclass(frozen=True)
+class MonthlyQuota:
+    limit: int
+    used: int
+
+    @property
+    def remaining(self):
+        return max(0, self.limit - self.used)
+
+
+class MonthlyQuotaExceeded(StorageError):
+    """Another request may have taken the last available analysis."""
+
+
+def _quota_month():
+    return datetime.now(ZoneInfo("Asia/Bangkok")).strftime("%Y-%m")
 
 
 def atlas_client(uri):
@@ -35,6 +52,7 @@ class PersonalStore:
     def __init__(self, settings, session):
         self.settings = settings
         self.session = session
+        self.monthly_limit = settings.get("analysis_monthly_limit", DEFAULT_ANALYSIS_MONTHLY_LIMIT)
 
     def _require_owner(self):
         try:
@@ -47,6 +65,7 @@ class PersonalStore:
 
     def _connections(self):
         endpoint = self.settings["supabase_url"] + "/rest/v1/personal_meal_logs"
+        # ส่งโทเคนของผู้ใช้เพื่อให้ Supabase ตรวจสิทธิ์ระดับแถว
         headers = {"apikey": self.settings["publishable_key"],
                    "Authorization": "Bearer " + self.session.access}
         return endpoint, headers, atlas_client(self.settings["atlas_uri"])
@@ -65,23 +84,40 @@ class PersonalStore:
     def add_photo(self, meal_id, photo):
         return attach_photo(meal_id, self._require_owner(), photo, self._connections, DATABASE)
 
+    def monthly_quota(self):
+        self._require_owner()
+        try:
+            with atlas_client(self.settings["atlas_uri"]) as client:
+                record = client[DATABASE].vision_usage.find_one(
+                    {"_id": _quota_month()}, {"_id": 0, "total": 1}
+                )
+        except PyMongoError:
+            raise StorageError("ตรวจโควตารายเดือนไม่ได้ กรุณาลองอีกครั้ง") from None
+        return MonthlyQuota(limit=self.monthly_limit, used=record["total"] if record else 0)
+
     def reserve(self):
         """Reserve each attempted Make invocation atomically before transmitting the photo."""
         if not self.settings.get("live_enabled"):
             raise StorageError("การวิเคราะห์ภาพยังไม่เปิดใช้งาน")
-        owner = self._require_owner()
-        today = datetime.now(ZoneInfo("Asia/Bangkok")).date()
-        month, field = today.strftime("%Y-%m"), f"members.{today.day:02d}.{owner}"
+        self._require_owner()
+        month = _quota_month()
         try:
             with atlas_client(self.settings["atlas_uri"]) as client:
                 quotas = client[DATABASE].vision_usage
-                quotas.update_one({"_id": month}, {"$setOnInsert": {"total": 0}}, upsert=True)
-                reserved = quotas.update_one(
-                    {"_id": month, "total": {"$lt": APP_CALLS_PER_MONTH},
-                     "$or": [{field: {"$exists": False}}, {field: {"$lt": USER_CALLS_PER_DAY}}]},
-                    {"$inc": {"total": 1, field: 1}},
+                try:
+                    quotas.update_one({"_id": month}, {"$setOnInsert": {"total": 0}}, upsert=True)
+                except DuplicateKeyError:
+                    # อีกคำขอสร้างตัวนับของเดือนนี้พร้อมกัน
+                    pass
+                # ตรวจยอดรวมและจองสิทธิ์ในการเขียนครั้งเดียว
+                reserved = quotas.find_one_and_update(
+                    {"_id": month, "total": {"$lt": self.monthly_limit}},
+                    {"$inc": {"total": 1}},
+                    projection={"_id": 0, "total": 1},
+                    return_document=ReturnDocument.AFTER,
                 )
         except PyMongoError:
-            raise StorageError("ตรวจโควตาฟรีไม่ได้ กรุณาลองใหม่ภายหลัง") from None
-        if not reserved.modified_count:
-            raise StorageError("ใช้สิทธิ์วิเคราะห์ครบแล้ว คุณยังเปิดประวัติมื้ออาหารได้")
+            raise StorageError("ตรวจโควตารายเดือนไม่ได้ กรุณาลองอีกครั้ง") from None
+        if reserved is None:
+            raise MonthlyQuotaExceeded("โควตาวิเคราะห์รูปรายเดือนของ Garden Table หมดแล้ว")
+        return MonthlyQuota(limit=self.monthly_limit, used=reserved["total"])
