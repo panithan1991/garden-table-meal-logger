@@ -2,7 +2,7 @@
 import os
 import re
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from uuid import UUID
 
 import requests
@@ -11,6 +11,8 @@ from streamlit.errors import StreamlitSecretNotFoundError
 
 
 DEFAULT_ANALYSIS_MONTHLY_LIMIT = 333
+DISPLAY_NAME_MAX_LENGTH = 40
+DISPLAY_NAME_KEY = "garden_display_name"
 
 
 class AccountError(RuntimeError):
@@ -28,6 +30,7 @@ class Session:
     access: str = field(repr=False)
     refresh: str = field(repr=False)
     expires_at: float
+    display_name: str = ""
 
 
 def public_settings():
@@ -90,15 +93,26 @@ def _auth(settings, method, route, *, body=None, token=None, params=None):
         raise AccountError("ระบบบัญชีตอบกลับไม่สมบูรณ์") from None
 
 
-def verified_user(settings, token):
-    user = _auth(settings, "GET", "user", token=token)
+def _clean_display_name(value):
+    name = " ".join(value.split()) if isinstance(value, str) else ""
+    return name if 0 < len(name) <= DISPLAY_NAME_MAX_LENGTH and name.isprintable() else ""
+
+
+def _verified_profile(user):
     if not user.get("email_confirmed_at") or not user.get("email") or user.get("is_anonymous"):
         raise SessionEnded("กรุณายืนยันอีเมลก่อนเปิดประวัติมื้ออาหาร")
     try:
         uid = str(UUID(user["id"]))
     except (KeyError, ValueError, TypeError, AttributeError):
         raise SessionEnded("กรุณาเข้าสู่ระบบอีกครั้ง") from None
-    return uid, user["email"]
+    metadata = user.get("user_metadata")
+    name = _clean_display_name(metadata.get(DISPLAY_NAME_KEY)) if isinstance(metadata, dict) else ""
+    return uid, user["email"], name
+
+
+def verified_user(settings, token):
+    uid, email, _ = _verified_profile(_auth(settings, "GET", "user", token=token))
+    return uid, email
 
 
 def _session(settings, data):
@@ -109,8 +123,8 @@ def _session(settings, data):
             raise ValueError
     except (KeyError, TypeError, ValueError):
         raise SessionEnded("กรุณาเข้าสู่ระบบอีกครั้ง") from None
-    uid, email = verified_user(settings, access)
-    return Session(uid, email, access, refresh, expires)
+    uid, email, name = _verified_profile(_auth(settings, "GET", "user", token=access))
+    return Session(uid, email, access, refresh, expires, name)
 
 
 def active_session(settings, current):
@@ -121,10 +135,24 @@ def active_session(settings, current):
         if fresh.user_id != current.user_id:
             raise SessionEnded("บัญชีเปลี่ยนไป กรุณาเข้าสู่ระบบอีกครั้ง")
         return fresh
-    uid, _ = verified_user(settings, current.access)
+    uid, email, name = _verified_profile(_auth(settings, "GET", "user", token=current.access))
     if uid != current.user_id:
         raise SessionEnded("บัญชีเปลี่ยนไป กรุณาเข้าสู่ระบบอีกครั้ง")
-    return current
+    return replace(current, email=email, display_name=name)
+
+
+def save_display_name(settings, current, value):
+    name = _clean_display_name(value)
+    if not name:
+        raise AccountError(f"กรุณาใส่ชื่อที่แสดงที่อ่านได้ ความยาวไม่เกิน {DISPLAY_NAME_MAX_LENGTH} ตัวอักษร")
+    # เก็บเฉพาะชื่อที่แสดงในโปรไฟล์ของบัญชีที่กำลังเข้าสู่ระบบ
+    updated = _auth(settings, "PUT", "user", token=current.access, body={"data": {DISPLAY_NAME_KEY: name}})
+    uid, email, saved_name = _verified_profile(updated)
+    if uid != current.user_id:
+        raise SessionEnded("บัญชีเปลี่ยนไป กรุณาเข้าสู่ระบบอีกครั้ง")
+    if saved_name != name:
+        raise AccountError("ยังยืนยันการบันทึกชื่อไม่ได้ กรุณาลองอีกครั้ง")
+    return replace(current, email=email, display_name=saved_name)
 
 
 def sign_out(settings, current):

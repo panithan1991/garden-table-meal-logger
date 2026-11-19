@@ -2,7 +2,10 @@
 import streamlit as st
 
 import garden
-from accounts import AccountError, SessionEnded, active_session, public_settings, sign_out
+from accounts import (
+    DISPLAY_NAME_MAX_LENGTH, AccountError, SessionEnded, active_session,
+    public_settings, save_display_name, sign_out,
+)
 from google_auth import google_entry
 from journal_ui import ROOT, JournalAccount, show_journal, today_bangkok
 from public_storage import PersonalStore
@@ -59,6 +62,28 @@ def login_screen(settings):
     st.button("กลับไปลองโหมดสาธิต", on_click=reset_view)
 
 
+def profile_form(settings, current):
+    if current.display_name:
+        st.text(f"ผู้ใช้ · {current.display_name}")
+    label = "แก้ไขชื่อที่แสดง" if current.display_name else "ตั้งชื่อที่แสดง"
+    with st.expander(label, expanded=not current.display_name):
+        st.caption("ใช้ชื่อเล่นหรือชื่อที่อยากเห็นในสมุดมื้ออาหารส่วนตัว")
+        with st.form("garden_display_name"):
+            name = st.text_input("ชื่อที่แสดง", value=current.display_name, max_chars=DISPLAY_NAME_MAX_LENGTH)
+            submitted = st.form_submit_button("บันทึกชื่อ")
+        if submitted:
+            try:
+                st.session_state.member = save_display_name(settings, current, name)
+            except SessionEnded:
+                st.session_state.session_ended = True
+                st.rerun()
+            except AccountError as error:
+                st.error(str(error))
+            else:
+                st.session_state.account_notice = "บันทึกชื่อที่แสดงแล้ว"
+                st.rerun()
+
+
 def connect(page):
     settings = public_settings()
     current = st.session_state.get("member")
@@ -78,7 +103,8 @@ def connect(page):
             st.button("ออกจากระบบ", on_click=logout)
         st.stop()
     st.session_state.member = current
-    st.text(current.email)
+    with page:
+        profile_form(settings, current)
     st.button("ออกจากระบบ", on_click=logout)
     # ผูกการอ่านและบันทึกมื้อกับบัญชีที่ผ่านการยืนยัน
     store = PersonalStore(settings, current)
