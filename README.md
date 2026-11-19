@@ -1,34 +1,59 @@
-# Garden Table · AI Meal Logger
+# Garden Table · สมุดมื้ออาหารด้วย AI
 
-Garden Table is a Thai-language food journal. You can explore two example meals, record a portion of the sample banana, and see how your choice changes the energy and macronutrient totals. In the personal journal, a verified account has its own meal history.
+Garden Table เป็นแอปภาษาไทยสำหรับบันทึกมื้ออาหารจากภาพถ่าย แอปเสนอรายการวัตถุดิบและปริมาณเบื้องต้นให้ตรวจแก้ แล้วคำนวณพลังงาน โปรตีน คาร์โบไฮเดรต และไขมันตามสัดส่วนที่กินจริง ผู้ใช้เปิดดูประวัติของตนเองและเทียบยอดรายวันกับเป้าหมายที่ตั้งไว้ได้
 
-### Try the app
+**[ทดลองใช้ Garden Table บน Streamlit](https://garden-table-meal-logger.streamlit.app/)**
 
-Run Python 3.11–3.13 in the repository folder.
+## ลองใช้งาน
+
+- **โหมดสาธิต** เปิดดูมื้อตัวอย่างได้ทันที ลองกด **บันทึกมื้ออาหาร** แล้วเลือก **ใช้ภาพกล้วยตัวอย่าง** เพื่อดูว่าปริมาณที่กินส่งผลต่อยอดสารอาหารอย่างไร
+- **สมุดมื้ออาหารส่วนตัว** กด **เปิดสมุดมื้ออาหารส่วนตัว** แล้วเข้าสู่ระบบด้วย Google ตั้งชื่อเล่นในช่อง **ตั้งชื่อที่แสดง** ได้ตามสะดวก ชื่อนี้แสดงในหน้าส่วนตัวและแก้ได้ภายหลัง
+
+### บันทึกมื้ออาหารจริง
+
+1. เปิดหน้า **บันทึกมื้ออาหาร** แล้วเลือก **ถ่ายรูปจากกล้อง** หรือ **อัปโหลดจากอัลบั้ม** หากมือถือถามสิทธิ์ใช้กล้อง ให้กดอนุญาต ไฟล์จากอัลบั้มรองรับ JPG, JPEG และ PNG ขนาดไม่เกิน 8 MB
+2. ตรวจภาพตัวอย่างและยอดโควตาที่เหลือ อ่านข้อความยินยอม แล้วกด **ส่งรูปให้ Make วิเคราะห์**
+3. ตรวจชื่อวัตถุดิบ น้ำหนัก วันที่ และประเภทมื้อ เลือกสัดส่วนที่กินจริง แล้วกด **ยืนยันและบันทึกมื้อนี้** จากนั้นเปิดหน้าสรุปของวันนั้นเพื่อดูมื้อที่บันทึก
+
+ผลโภชนาการเป็นค่าประมาณ ความแม่นยำขึ้นกับภาพ ปริมาณที่ระบุ และวัตถุดิบที่มองเห็น เช่น น้ำมันหรือซอสที่ใช้ปรุงอาจประเมินจากภาพได้ยาก
+
+## ระบบทำงานอย่างไร
+
+| ส่วนของระบบ | หน้าที่ |
+| --- | --- |
+| Streamlit | รับรูป ให้ผู้ใช้ตรวจและแก้ปริมาณอาหาร แล้วแสดงสรุปโภชนาการและประวัติรายวัน |
+| Make และ Gemini | รับรูปผ่าน Webhook แล้วให้ Gemini เสนอชื่อเมนู รายการวัตถุดิบ และน้ำหนักโดยประมาณ |
+| USDA FoodData Central | ให้ค่าพลังงานและสารอาหารอ้างอิงต่อ 100 กรัม แอปคำนวณตามน้ำหนักที่ผู้ใช้ยืนยัน |
+| Supabase | จัดการบัญชี Google และชื่อที่แสดง พร้อมเก็บยอดโภชนาการรายมื้อใน PostgreSQL |
+| MongoDB Atlas | เก็บรายละเอียดวัตถุดิบและรูปย่อของมื้ออาหาร พร้อมนับโควตาวิเคราะห์รายเดือน |
+
+แอปใช้รหัสมื้อเดียวกันเชื่อมยอดสรุปใน Supabase กับรายละเอียดใน MongoDB นโยบายสิทธิ์ระดับแถวใน Supabase ให้สมาชิกอ่านและเพิ่มเฉพาะรายการของตนเอง ส่วนการอ่านรายละเอียดใน MongoDB ใช้ทั้งรหัสเจ้าของบัญชีที่ยืนยันแล้วและรหัสมื้อ
+
+## โควตาและความเป็นส่วนตัว
+
+ทุกบัญชีใช้โควตาร่วมกันที่ **333 รูปต่อเดือน** ตามค่าเริ่มต้น ผู้ใช้ดูยอดที่ใช้ไปและยอดคงเหลือก่อนส่งรูปได้ โควตาเริ่มใหม่วันที่ 1 เวลา 00:00 น. ตามเวลาไทย ระบบจองสิทธิ์เมื่อกดส่งวิเคราะห์ คำขอที่จองแล้วอาจถูกนับแม้ผู้ให้บริการทำรายการไม่สำเร็จ เมื่อครบโควตา ผู้ใช้ยังเปิดดูประวัติและลองโหมดสาธิตได้
+
+จากรอบที่วัดได้ Make ใช้ 3 เครดิตต่อรูป การวิเคราะห์ครบ 333 รูปจึงใช้ประมาณ 999 จาก 1,000 เครดิตฟรีต่อเดือน Scenario อื่นในองค์กร Make เดียวกันใช้เครดิตร่วมกัน และ Gemini มีโควตาของโปรเจกต์แยกต่างหาก [แผน Make](https://www.make.com/pricing) · [โควตา Gemini](https://aistudio.google.com/docs/rate-limits)
+
+ฟีเจอร์วิเคราะห์รูปเปิดทดลองสำหรับผู้ที่อายุ 18 ปีขึ้นไปและใช้งานจากประเทศไทย ก่อนส่ง แอปลดขนาดรูปและลบข้อมูล EXIF แล้วส่งภาพที่ปรับแล้วไปยัง Make และ Gemini เมื่อบันทึกมื้อ แอปเก็บรูปย่อไว้ในสมุดส่วนตัว ควรเลือกรูปที่มีเฉพาะอาหาร เพราะ Google อาจใช้ภาพจากโควตาฟรีเพื่อปรับปรุงบริการ และอาจมีผู้ตรวจสอบเห็นภาพได้ [เงื่อนไขการใช้ Gemini API](https://ai.google.dev/gemini-api/terms)
+
+## รันบนเครื่อง
+
+เปิดเทอร์มินัลในโฟลเดอร์ repository ด้วย Python 3.11–3.13 แล้วรันคำสั่งด้านล่าง โหมดสาธิตเปิดได้โดยใช้ข้อมูลตัวอย่างที่มากับโปรเจกต์
 
 ```sh
 python -m pip install -r requirements.txt
 python -m streamlit run app.py
 ```
 
-Start with the demo, which works with the bundled images and food reference. Click **เปิดสมุดมื้ออาหารส่วนตัว** for the member journal. After signing in, open **บันทึกมื้ออาหาร** and choose **ถ่ายรูปจากกล้อง** to take a photo or **อัปโหลดจากอัลบั้ม** to select one. On a phone, allow camera access if your browser asks. Send the photo for analysis, review the suggested ingredients and weights, then confirm the portion you ate. Each stored ingredient links to its USDA food reference. The nutrition estimates depend on the foods identified and the portion you confirm.
+## ตั้งค่าการใช้งานจริง
 
-### Connect a personal journal
+1. **Supabase และ Google** สร้างโปรเจกต์สำหรับแอป แล้วรัน [`personal_meals.sql`](personal_meals.sql) หนึ่งครั้งใน SQL Editor เพื่อสร้างตารางและกำหนดสิทธิ์ เปิด Google ใน Supabase Auth สร้าง OAuth Client ประเภท Web application ใน Google Auth Platform โดยใช้ Callback URL ที่ Supabase แสดง จากนั้นใส่ Client ID และ Client Secret ใน Supabase ตั้ง Site URL และเพิ่ม URL ของ Streamlit แบบตรงตัวพร้อมเครื่องหมาย `/` ท้าย URL ใน Redirect URLs [คู่มือตั้งค่า Google Sign-In](https://supabase.com/docs/guides/auth/social-login/auth-google)
+2. **MongoDB Atlas** สร้างคลัสเตอร์ Free ให้บัญชีฐานข้อมูลมีสิทธิ์ `readWrite` เฉพาะฐาน `dads5001_meal_logger` แล้วอนุญาต IP ขาออกของ Streamlit Community Cloud ใน Atlas [รายการ IP ของ Streamlit](https://docs.streamlit.io/deploy/streamlit-community-cloud/status#ip-addresses)
+3. **Make และ Gemini** สร้าง Scenario ที่เริ่มจาก Custom Webhook แบบตรวจ API key ต่อด้วย Gemini และจบที่ Webhook Response รับ `mime_type` กับ `image_base64` และส่ง JSON กลับมาโดยมี `menu_name` กับ `ingredients` วัตถุดิบแต่ละรายการต้องมี `item`, `grams` เป็นตัวเลข และ `usda_query` เป็นคำค้นภาษาอังกฤษ ตรวจว่าองค์กร Make ใช้แผนฟรี โปรเจกต์ Gemini ใช้โควตาฟรี และตั้งค่าการเก็บข้อมูลใน Scenario ให้เหมาะสมก่อนเปิดใช้งาน
+4. **Streamlit** เลือก repository สาขา `main` และไฟล์ `app.py` เป็นจุดเริ่มต้น ใส่ค่าการเชื่อมต่อใน **Settings → Secrets** ตาม [ไฟล์ตัวอย่าง](.streamlit/secrets.example.toml) สำหรับรันบนเครื่องให้ใส่ใน `.streamlit/secrets.toml` เก็บไฟล์นี้ไว้นอก Git ตั้ง `free_confirmed` เป็น `true` เมื่อยืนยันแล้วว่า Make กับ Gemini ใช้โควตาฟรี กรอก USDA API key ใน `usda_key` ได้หากต้องการ และปรับโควตารวมของแอปผ่าน `analysis_monthly_limit` ในส่วน `[meal]` [การเก็บ Secrets บน Streamlit](https://docs.streamlit.io/deploy/streamlit-community-cloud/deploy-your-app/secrets-management) · [USDA FoodData Central API](https://fdc.nal.usda.gov/api-guide)
+5. **ตรวจบนเว็บจริง** ลองเข้าสู่ระบบ ตั้งชื่อ บันทึกหนึ่งมื้อ แล้วกลับมาเปิดประวัติก่อนแชร์ให้ผู้ทดลองคนอื่น
 
-1. Create a dedicated free Supabase project. Run `personal_meals.sql` once. In Supabase Auth, enable Google. Create a Web application client in Google Auth Platform; give it the HTTPS callback URL displayed by Supabase. Enter the Google client ID and secret in Supabase only. Add the exact deployed Streamlit address (with a trailing slash) to the Supabase redirect allowlist, and set the Site URL. During local development add the exact local app address as well. Register the final app audience in Google before opening sign-in to all users. Streamlit uses the project URL and **publishable** key. [Supabase Google setup](https://supabase.com/docs/guides/auth/social-login/auth-google)
-2. Create a MongoDB Atlas Free cluster with a database user restricted to `readWrite` on `dads5001_meal_logger`. Allow the deployment's outbound addresses in Atlas. [Streamlit outbound addresses](https://docs.streamlit.io/deploy/streamlit-community-cloud/status)
-3. In Make, use a dedicated authenticated custom webhook, a Gemini image-analysis module, then a webhook response. Accept `mime_type` and `image_base64`. Return JSON with `menu_name` and `ingredients`, an array of objects with `item`, numeric `grams` and an English `usda_query`. Check the Make credit balance, Gemini project billing status and scenario data retention settings before enabling the scenario.
-4. Enter the values shown in `.streamlit/secrets.example.toml` in the host's **Secrets** settings. For local development the private file is `.streamlit/secrets.toml`. Activate `free_confirmed` only for an unbilled Gemini project and the Make free plan. An optional USDA key is supported. [USDA API](https://fdc.nal.usda.gov/api-guide)
-5. On Streamlit Community Cloud select the repository, branch and `app.py`. Use a verified test account to check sign-in, save, history and sign-out on the hosted URL before inviting others.
+## เครดิตภาพและข้อมูลตัวอย่าง
 
-### Data and free usage
-
-Supabase stores totals and the owner ID. Row-level policies allow a signed-in member to insert and read their own rows. The server queries MongoDB with the verified owner ID and the meal ID for ingredient details. A meal is shown as saved after the app reads back both records.
-
-The image-analysis pilot is for adults in Thailand. Send a photo of food that you can share. The app removes EXIF metadata, sends only the resized image to Make and Gemini, and stores ingredients and totals in the journal. Google can use submissions to its unpaid service to improve its products, and reviewers may see them. Personal or sensitive information should stay out of photos. [Gemini API terms](https://ai.google.dev/gemini-api/terms)
-
-All accounts share a single monthly allowance, with 333 image-analysis requests by default and no per-account daily allowance. The upload page shows the allowance, requests used, and requests remaining before submission. The allowance resets at midnight Bangkok time on the first day of the month. A request is counted when its slot is reserved, so a failed provider request can count. History and the offline demo remain available after the allowance runs out.
-
-To change the allowance, set a positive integer such as `analysis_monthly_limit = 333` in the `[meal]` section of Streamlit Secrets. At the observed three Make credits per image, 333 image requests would use around 999 out of the 1,000 monthly Make Free credits. Other scenarios in the same organization share this balance, and Gemini's API quota also applies. [Make credits](https://www.make.com/pricing)
-
-The banana reference is USDA FoodData Central ID 173944. Sample banana photo by Evan-Amos, resized, CC BY-SA 3.0. [Food reference](https://fdc.nal.usda.gov/food-details/173944/nutrients) · [Original photo](https://commons.wikimedia.org/wiki/File:Banana-Single.jpg) · [Image license](https://creativecommons.org/licenses/by-sa/3.0/)
+ภาพกล้วยโดย Evan-Amos ปรับขนาดจากต้นฉบับ ภายใต้สัญญาอนุญาต CC BY-SA 3.0 ข้อมูลสารอาหารอ้างอิงจาก USDA FoodData Central ID 173944 [ภาพต้นฉบับ](https://commons.wikimedia.org/wiki/File:Banana-Single.jpg) · [สัญญาอนุญาต](https://creativecommons.org/licenses/by-sa/3.0/) · [ข้อมูลโภชนาการ](https://fdc.nal.usda.gov/food-details/173944/nutrients)
