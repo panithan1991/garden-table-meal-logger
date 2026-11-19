@@ -63,10 +63,22 @@ NUTRIENTS = [
 
 
 def selected_photo(demo, scope, state):
-    upload = st.file_uploader(
-        "อัปโหลดรูปอาหาร", type=["jpg", "jpeg", "png"],
-        help="เลือกรูป JPG หรือ PNG ขนาดไม่เกิน 8 MB", key=f"photo_{scope}",
+    album = "อัปโหลดจากอัลบั้ม"
+    camera = "ถ่ายรูปจากกล้อง"
+    source = st.radio(
+        "เลือกรูปอาหารจาก", [album, camera],
+        horizontal=True, key=f"photo_source_{scope}",
     )
+    if source != state.get("photo_source"):
+        state.update(photo_source=source, sample_selected=False, ignored_upload=None)
+    if source == camera:
+        st.caption("อนุญาตให้เบราว์เซอร์ใช้กล้องเมื่อมีข้อความถาม หากเปิดกล้องไม่ได้ ให้เลือกอัปโหลดจากอัลบั้ม")
+        upload = st.camera_input("ถ่ายรูปอาหาร", key=f"camera_{scope}")
+    else:
+        upload = st.file_uploader(
+            "อัปโหลดรูปอาหาร", type=["jpg", "jpeg", "png"],
+            help="เลือกรูป JPG หรือ PNG ขนาดไม่เกิน 8 MB", key=f"photo_{scope}",
+        )
     if st.button("ใช้ภาพกล้วยตัวอย่าง", key=f"sample_{scope}", disabled=not SAMPLE.is_file()):
         state["sample_selected"] = True
         state["ignored_upload"] = upload.file_id if upload else None

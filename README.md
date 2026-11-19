@@ -11,7 +11,7 @@ python -m pip install -r requirements.txt
 python -m streamlit run app.py
 ```
 
-Start with the demo, which works with the bundled images and food reference. Click **เปิดสมุดมื้ออาหารส่วนตัว** for the member journal. After signing in, choose the date, upload a dish, review the suggested ingredients and weights, then confirm the portion you ate. Each stored ingredient links to its USDA food reference. The nutrition estimates depend on the foods identified and the portion you confirm.
+Start with the demo, which works with the bundled images and food reference. Click **เปิดสมุดมื้ออาหารส่วนตัว** for the member journal. After signing in, open **บันทึกมื้ออาหาร** and choose **ถ่ายรูปจากกล้อง** to take a photo or **อัปโหลดจากอัลบั้ม** to select one. On a phone, allow camera access if your browser asks. Send the photo for analysis, review the suggested ingredients and weights, then confirm the portion you ate. Each stored ingredient links to its USDA food reference. The nutrition estimates depend on the foods identified and the portion you confirm.
 
 ### Connect a personal journal
 
