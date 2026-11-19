@@ -1,11 +1,35 @@
 // The proof for this sign-in stays in this browser tab across the Google redirect.
 export default function ({parentElement, data, setTriggerValue}) {
-  const button = parentElement.querySelector("button");
+  const button = parentElement.querySelector("[data-google-login]");
   const status = parentElement.querySelector("[role=status]");
+  const help = parentElement.querySelector("[data-browser-help]");
+  const urlField = parentElement.querySelector("[data-browser-url]");
+  const copyStatus = parentElement.querySelector("[data-copy-status]");
   const key = "garden-table.pkce." + new URL(data.project).hostname;
   const announce = (message) => { status.textContent = message; };
+  const showBrowserHelp = (message) => {
+    announce(message);
+    help.open = true;
+  };
+  const browserLink = new URL(location.origin);
+  // เปิดหน้าแอปโดยตรง เพื่อเริ่มล็อกอินในแท็บของเบราว์เซอร์ที่ผู้ใช้เลือก
+  browserLink.pathname = location.pathname;
+  browserLink.searchParams.set("signin", "1");
+  urlField.value = browserLink.href;
+  const copy = parentElement.querySelector("[data-copy-link]");
+  copy.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(urlField.value);
+      copyStatus.textContent = "คัดลอกแล้ว นำลิงก์ไปวางใน Chrome หรือ Safari";
+    } catch {
+      urlField.focus();
+      urlField.select();
+      copyStatus.textContent = "แตะค้างที่ลิงก์แล้วเลือกคัดลอก";
+    }
+  };
   if (data.callback) {
     button.hidden = true;
+    help.hidden = true;
     if (parentElement.querySelector("[data-handled]")) return;
     status.dataset.handled = "true";
     try {
@@ -21,6 +45,13 @@ export default function ({parentElement, data, setTriggerValue}) {
     } catch {
       setTriggerValue("proof", "expired");
     }
+    return;
+  }
+  help.hidden = false;
+  // Google Sign-In ต้องเริ่มจากเบราว์เซอร์ที่ Google รองรับ
+  if (/FBAN|FBAV|FB_IAB|Messenger|Instagram|MSTeams|TeamsMobile|;\s*wv[);]/i.test(navigator.userAgent)) {
+    button.hidden = true;
+    showBrowserHelp("เปิด Garden Table ใน Chrome หรือ Safari เพื่อเข้าสู่ระบบด้วย Google");
     return;
   }
   button.hidden = false;
@@ -54,9 +85,13 @@ export default function ({parentElement, data, setTriggerValue}) {
       }
     } catch {
       if (signInWindow) signInWindow.close();
-      sessionStorage.removeItem(key);
+      try {
+        sessionStorage.removeItem(key);
+      } catch {
+        // บางเบราว์เซอร์ปิดกั้นการอ่านและลบพื้นที่จัดเก็บ
+      }
       button.disabled = false;
-      announce("เริ่มเข้าสู่ระบบไม่ได้ กรุณาอนุญาตป๊อปอัปและพื้นที่จัดเก็บของเบราว์เซอร์");
+      showBrowserHelp("เริ่มเข้าสู่ระบบในหน้านี้ไม่ได้ คัดลอกลิงก์ไปเปิดใน Chrome หรือ Safari แล้วลองอีกครั้ง");
     }
   };
 }

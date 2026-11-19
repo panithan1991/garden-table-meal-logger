@@ -178,8 +178,10 @@ def main():
                        layout="wide", initial_sidebar_state="collapsed")
     settings = public_settings()
     callback = any(k in st.query_params for k in ("code", "error", "error_code"))
-    if callback:
+    if callback or st.query_params.get("signin") == "1":
         st.session_state.journal_mode = "เชื่อมต่อจริง"
+    if "signin" in st.query_params:
+        del st.query_params["signin"]
     if st.session_state.get("session_ended"):
         end_session(settings, "เชื่อมต่อจริง", "เซสชันสิ้นสุดแล้ว กรุณาเข้าสู่ระบบอีกครั้ง")
     if st.session_state.get("next_member") is not None:
