@@ -94,6 +94,18 @@ def test_weekly_summary_read_scopes_dates_and_paginates_without_photos():
         assert params["select"] == "id,meal_date,total_calories,protein_g,carbs_g,fat_g"
 
 
+@pytest.mark.parametrize("variant", ["กระเพา", "กระเพรา"])
+def test_basil_spelling_groups_only_matching_dishes(variant):
+    dish = "ผัดกะเพราหมูสับราดข้าว"
+    original = f"ผัด{variant}หมูสับราดข้าว"
+    other_dishes = ["ผัดกะเพราไก่ราดข้าว", dish + "ไข่ดาว", "กระเพาะปลา"]
+    rows = [{"menu_name": name} for name in [original, dish, *other_dishes]]
+    expected = [(dish, 2)] + [(name, 1) for name in sorted(other_dishes)]
+    assert top_menus(rows) == top_menus(reversed(rows)) == expected
+    assert top_menus(rows[:1]) == [(dish, 1)]
+    assert rows[0]["menu_name"] == original
+
+
 def test_favorites_include_older_pages_and_have_deterministic_ties():
     current = member()
     store = PersonalStore({"supabase_url": "https://example.invalid", "publishable_key": "public"}, current)

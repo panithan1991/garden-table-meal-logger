@@ -1,6 +1,7 @@
 """Immutable meal records shared by the standalone lab and authenticated journal."""
 import base64
 import binascii
+import re
 import unicodedata
 from collections import Counter
 from datetime import date
@@ -68,11 +69,13 @@ def _request(method, endpoint, headers, **kwargs):
 
 
 def top_menus(rows):
-    """Count each logged meal once; whitespace and case variants share one rank."""
+    """Group spelling variants for ranking while preserving the original meal records."""
     counts = Counter()
     labels = {}
     for row in rows:
         name = " ".join(unicodedata.normalize("NFC", row["menu_name"]).split())
+        # รวมสองคำสะกดของกะเพรา โดยยังคงชื่ออาหารอย่าง “กระเพาะปลา”
+        name = re.sub(r"กระเพร?า(?!ะ)", "กะเพรา", name)
         if name:
             key = name.casefold()
             counts[key] += 1
