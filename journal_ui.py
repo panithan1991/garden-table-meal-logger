@@ -43,7 +43,7 @@ def escape_markdown(value):
 
 
 ROOT = Path(__file__).resolve().parent
-SAMPLE = ROOT / "assets" / "banana.jpg"
+SAMPLE = ROOT / "assets" / "apple.png"
 
 
 def meal_photo(jpeg):
@@ -84,7 +84,7 @@ def selected_photo(demo, scope, state):
             "อัปโหลดรูปอาหาร", type=["jpg", "jpeg", "png"],
             help="เลือกรูป JPG หรือ PNG ขนาดไม่เกิน 8 MB", key=f"photo_{scope}",
         )
-    if st.button("ใช้ภาพกล้วยตัวอย่าง", key=f"sample_{scope}", disabled=not SAMPLE.is_file()):
+    if st.button("ใช้ภาพแอปเปิลตัวอย่าง", key=f"sample_{scope}", disabled=not SAMPLE.is_file()):
         state["sample_selected"] = True
         state["ignored_upload"] = upload.file_id if upload else None
     if upload is not None and upload.file_id != state.get("ignored_upload"):
@@ -105,9 +105,9 @@ def selected_photo(demo, scope, state):
         encoded = base64.b64encode(jpeg).decode("ascii")
         st.html(f'<img alt="รูปมื้ออาหารที่เลือก" style="max-width:100%;width:300px;height:auto" src="data:image/jpeg;base64,{encoded}">')
     if is_sample:
-        st.caption("[ภาพกล้วยโดย Evan-Amos](https://commons.wikimedia.org/wiki/File:Banana-Single.jpg) · [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/)")
+        st.caption("ภาพแอปเปิลตัวอย่างสร้างด้วย AI")
     if demo and not is_sample:
-        st.info("โหมดสาธิตใช้ภาพกล้วยตัวอย่าง ส่วนการวิเคราะห์รูปของคุณใช้ได้ในโหมดเชื่อมต่อจริง")
+        st.info("โหมดสาธิตใช้ภาพแอปเปิลตัวอย่าง ส่วนการวิเคราะห์รูปของคุณใช้ได้ในโหมดเชื่อมต่อจริง")
         return None
     return jpeg
 
@@ -250,7 +250,7 @@ def record_meal(demo, user_id, state, account):
 def persist(demo, state, account):
     meal = state["pending"]
     if demo:
-        saved = {**meal, "thumbnail": "banana.jpg"}
+        saved = {**meal, "thumbnail": "apple.png"}
         st.session_state.demo_meals[meal["id"]] = saved
     else:
         try:

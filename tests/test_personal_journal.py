@@ -200,7 +200,7 @@ def test_live_upload_shows_shared_quota_and_disables_sending_when_spent():
         app.run()
         button(app, "บันทึกมื้ออาหาร").click().run()
         assert any("333 จาก 333" in warning.value and "รายเดือน" in warning.value for warning in app.warning)
-        button(app, "ใช้ภาพกล้วยตัวอย่าง").click().run()
+        button(app, "ใช้ภาพแอปเปิลตัวอย่าง").click().run()
         for consent in app.checkbox:
             consent.check()
         app.run()
@@ -247,7 +247,7 @@ def test_live_photo_source_uses_the_shared_analysis_flow(source, widget):
         picker = app.radio(key=f"photo_source_{current.user_id}_0")
         assert picker.value == "อัปโหลดจากอัลบั้ม"
         if widget == "camera_input":
-            button(app, "ใช้ภาพกล้วยตัวอย่าง").click().run()
+            button(app, "ใช้ภาพแอปเปิลตัวอย่าง").click().run()
             choose.assert_not_called()
             app.radio(key=picker.key).set_value(source).run()
             assert not any(b.label == "ส่งรูปให้ Make วิเคราะห์" for b in app.button)
@@ -448,16 +448,16 @@ def test_browser_sign_in_survives_new_session_and_sign_out_clears_all_tabs():
         assert button(again, "เปิดสมุดมื้ออาหารส่วนตัว")
 
 
-def test_demo_banana_portion_and_save():
+def test_demo_apple_portion_and_save():
     a = AppTest.from_file(str(ROOT / "app.py")).run()
     button(a, "บันทึกมื้ออาหาร").click().run()
-    button(a, "ใช้ภาพกล้วยตัวอย่าง").click().run()
+    button(a, "ใช้ภาพแอปเปิลตัวอย่าง").click().run()
     button(a, "ดูผลตัวอย่าง").click().run()
     a.slider[0].set_value(50)
     button(a, "ยืนยันและบันทึกมื้อนี้").click().run()
     assert not a.exception
     amounts = list(a.session_state["demo_meals"].values())
-    assert len(amounts) == 1 and amounts[0]["total_calories"] == 52.51
+    assert len(amounts) == 1 and amounts[0]["total_calories"] == 26.0
 
 
 def test_browser_handoff_link_opens_login_without_changing_oauth_callback():

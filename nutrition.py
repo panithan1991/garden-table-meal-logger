@@ -13,6 +13,7 @@ from PIL import Image, ImageOps
 NUTRIENTS = {"total_calories": (1008, "KCAL"), "protein_g": (1003, "G"),
              "carbs_g": (1005, "G"), "fat_g": (1004, "G")}
 BANANA = {"total_calories": 89.0, "protein_g": 1.09, "carbs_g": 22.84, "fat_g": 0.33}
+APPLE = {"total_calories": 52.0, "protein_g": 0.26, "carbs_g": 13.81, "fat_g": 0.17}
 FDC = "https://api.nal.usda.gov/fdc/v1"
 
 
@@ -35,8 +36,8 @@ def prepare_image(raw):
 
 
 def sample_result():
-    return {"menu_name": "กล้วยหอม", "ingredients": [
-        {"item": "กล้วยสด ส่วนที่กินได้", "grams": 118.0, "usda_query": "Bananas, raw"}]}
+    return {"menu_name": "แอปเปิล", "ingredients": [
+        {"item": "แอปเปิลสดพร้อมเปลือก ส่วนที่กินได้", "grams": 100.0, "usda_query": "Apples, raw, with skin"}]}
 
 
 def analyze(jpeg, settings):
@@ -121,9 +122,12 @@ def estimate(analysis, settings, demo=False):
         if not math.isfinite(grams) or not 0 < grams <= 10000:
             raise ValueError("Invalid ingredient weight.")
         if demo:
-            if item["usda_query"] != "Bananas, raw":
-                raise ValueError("This offline reference is for the banana sample.")
-            fdc_id, description, per100 = 173944, "Bananas, raw", BANANA
+            if item["usda_query"] == "Apples, raw, with skin":
+                fdc_id, description, per100 = 171688, "Apples, raw, with skin", APPLE
+            elif item["usda_query"] == "Bananas, raw":
+                fdc_id, description, per100 = 173944, "Bananas, raw", BANANA
+            else:
+                raise ValueError("This offline reference is for the sample fruit.")
         else:
             fdc_id, description, per100 = _reference(item["usda_query"], settings.get("usda_key",""))
         # ปรับค่าอ้างอิงต่อ 100 กรัมตามน้ำหนักที่กินจริง

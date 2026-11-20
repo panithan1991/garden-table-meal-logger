@@ -16,7 +16,7 @@ ASSETS = Path(__file__).resolve().parent / "assets"
 
 def example_meals():
     """Illustrations for the dashboard only; never pass these rows to storage."""
-    banana = estimate(sample_result(), {}, demo=True)
+    apple = estimate(sample_result(), {}, demo=True)
     return [
         {
             "menu_name": "ข้าวไก่ย่าง", "meal_type": "มื้อกลางวัน",
@@ -24,13 +24,13 @@ def example_meals():
             "illustrative_ingredients": "ข้าวกล้อง ไก่ย่าง แตงกวา กะหล่ำปลีม่วง และน้ำปรุงรส",
             "thumbnail": "demo-chicken.webp",
         },
-        {**banana, "meal_type": "ของว่าง", "thumbnail": "banana.jpg"},
+        {**apple, "meal_type": "ของว่าง", "thumbnail": "apple.png"},
     ]
 
 
 @lru_cache(maxsize=2)
 def _thumbnail(filename):
-    mime = {"demo-chicken.webp": "image/webp", "banana.jpg": "image/jpeg"}[filename]
+    mime = {"demo-chicken.webp": "image/webp", "banana.jpg": "image/jpeg", "apple.png": "image/png"}[filename]
     encoded = base64.b64encode((ASSETS / filename).read_bytes()).decode("ascii")
     return f'<img class="gj-thumb" alt="" src="data:{mime};base64,{encoded}">'
 
@@ -58,7 +58,7 @@ def show_meals(rows, *, demo):
     items = []
     for row in rows:
         thumbnail = row.get("thumbnail") if demo else None
-        photo = _thumbnail(thumbnail) if thumbnail in {"banana.jpg", "demo-chicken.webp"} else ""
+        photo = _thumbnail(thumbnail) if thumbnail in {"banana.jpg", "apple.png", "demo-chicken.webp"} else ""
         if not demo and row.get("photo_jpeg"):
             try:
                 encoded = _photo(row["photo_jpeg"])
