@@ -1,6 +1,8 @@
 """Immutable meal records shared by the standalone lab and authenticated journal."""
 import base64
 import binascii
+import unicodedata
+from collections import Counter
 from datetime import date
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from uuid import UUID
@@ -53,7 +55,7 @@ def _request(method, endpoint, headers, **kwargs):
                                     allow_redirects=False, **kwargs)
     except requests.RequestException:
         raise StorageError("ติดต่อ Supabase ไม่สำเร็จ ตรวจการเชื่อมต่อแล้วลองด้วยรหัสมื้อเดิม") from None
-    if response.status_code not in (200, 201, 204):
+    if response.status_code not in (200, 201, 204) and not (method == "GET" and response.status_code == 206):
         raise StorageError(f"Supabase ตอบ HTTP {response.status_code} กรุณาตรวจสิทธิ์และตารางสรุปมื้ออาหาร")
     if method == "GET":
         try:
@@ -63,6 +65,20 @@ def _request(method, endpoint, headers, **kwargs):
         if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
             raise StorageError("อ่านผลลัพธ์จาก Supabase ไม่สำเร็จ")
         return rows
+
+
+def top_menus(rows):
+    """Count each logged meal once; whitespace and case variants share one rank."""
+    counts = Counter()
+    labels = {}
+    for row in rows:
+        name = " ".join(unicodedata.normalize("NFC", row["menu_name"]).split())
+        if name:
+            key = name.casefold()
+            counts[key] += 1
+            labels[key] = min(labels.get(key, name), name)
+    ranked = sorted(counts, key=lambda key: (-counts[key], key))
+    return [(labels[key], counts[key]) for key in ranked[:5]]
 
 
 # ตรวจว่ารายละเอียดและยอดสรุปจากสองฐานเป็นมื้อเดียวกัน

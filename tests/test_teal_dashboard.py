@@ -55,6 +55,13 @@ def test_owner_history_photo_date_and_goal_survive_navigation_and_logout(monkeyp
         return [docs[key] for key in query["_id"]["$in"]
                 if docs[key]["summary"]["user_id"] == query["summary.user_id"]]
 
+    def query_insights(method, endpoint, headers, params):
+        owner = members[headers["Authorization"].removeprefix("Bearer ")].user_id
+        assert params["user_id"] == f"eq.{owner}"
+        if "id" in params:
+            return []
+        return sorted((row for row in rows if row["user_id"] == owner), key=lambda row: row["id"])
+
     atlas = MagicMock()
     atlas.__enter__.return_value = atlas
     atlas.__getitem__.return_value.meal_details.find.side_effect = query_mongo
@@ -67,6 +74,7 @@ def test_owner_history_photo_date_and_goal_survive_navigation_and_logout(monkeyp
     monkeypatch.setattr("public_storage.verified_user", lambda settings, key: (members[key].user_id, members[key].email))
     monkeypatch.setattr("public_storage.atlas_client", lambda uri: atlas)
     monkeypatch.setattr("meal_store._request", query_sql)
+    monkeypatch.setattr("public_storage._request", query_insights)
 
     app = AppTest.from_file(str(ROOT / "app.py"))
 
@@ -84,6 +92,12 @@ def test_owner_history_photo_date_and_goal_survive_navigation_and_logout(monkeyp
 
     log_in("Rose")
     assert "ซุปเห็ด" in output() and "สลัดฟักทอง" not in output()
+    app.button(key="nav_week").click().run()
+    assert not app.exception and "124 kcal" in output() and "400 kcal" in output()
+    assert "285 kcal" not in output()
+    app.selectbox(key="mobile_destination").set_value("favorites").run()
+    assert not app.exception and "ซุปเห็ด" in output() and "สลัดฟักทอง" not in output()
+    app.button(key="nav_overview").click().run()
     assert any(x.label == "เพิ่มรูปให้มื้อที่บันทึกแล้ว" for x in app.expander)
     owner = members["Rose"].user_id
     app.date_input(key=f"day_{owner}").set_value(yesterday - timedelta(days=1)).run()
@@ -111,3 +125,5 @@ def test_owner_history_photo_date_and_goal_survive_navigation_and_logout(monkeyp
     assert not any(menu in output() for menu in ("ซุปเห็ด", "ข้าวเต้าหู้"))
     assert photo not in output()
     assert app.number_input(key=f"goal_{members['Basil'].user_id}_total_calories").value == 2000
+    app.button(key="nav_favorites").click().run()
+    assert not app.exception and "สลัดฟักทอง" in output() and "ซุปเห็ด" not in output()

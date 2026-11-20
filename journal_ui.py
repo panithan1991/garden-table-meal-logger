@@ -16,7 +16,8 @@ from PIL import Image
 
 import garden
 from diary import example_meals, show_meals
-from meal_store import StorageError
+from meal_insights import show_favorites, show_week
+from meal_store import StorageError, top_menus
 from nutrition import NutritionReferenceError, analyze, estimate, prepare_image, sample_result
 from public_storage import MonthlyQuota, MonthlyQuotaExceeded
 
@@ -33,6 +34,8 @@ class JournalAccount:
     display_name: str = ""
     edit_profile: Callable[[str], None] | None = None
     logout: Callable[[], None] | None = None
+    weekly_rows: Callable | None = None
+    favorite_menus: Callable | None = None
 
 
 def escape_markdown(value):
@@ -359,17 +362,52 @@ def account_menu(account, label, surface):
             st.caption("สมุดสาธิตเก็บข้อมูลชั่วคราวในเซสชันนี้" if not account else "สมุดอาหารสำหรับแล็บบนเครื่อง")
 
 
+def open_mobile_page(user_id):
+    destination = st.session_state.mobile_destination
+    if destination == "record":
+        open_record(user_id)
+    else:
+        st.session_state.journal_page = destination
+
+
+def insights_page(demo, user_id, account, page):
+    end_day = today_bangkok()
+    if demo:
+        rows = [r for r in st.session_state.demo_meals.values() if r["user_id"] == user_id]
+        if not rows:
+            rows = [{**row, "meal_date": end_day.isoformat()} for row in example_meals()]
+            st.caption("แสดงมื้อตัวอย่างของวันนี้ เมื่อบันทึกมื้อแรกจะใช้ข้อมูลจากสมุดสาธิตของคุณ")
+    try:
+        if page == "week":
+            weekly = rows if demo else account.weekly_rows(end_day)
+            show_week(weekly, end_day, preferences(user_id)["goals"]["total_calories"])
+        else:
+            ranked = top_menus(rows) if demo else account.favorite_menus()
+            show_favorites(ranked)
+    except StorageError:
+        st.error("โหลดประวัติมื้ออาหารไม่ได้ กรุณาลองอีกครั้ง")
+        st.button("ลองโหลดใหม่", key="retry_insights")
+
+
 def navigation(account, user_id):
     label = (account.display_name or ("ตั้งชื่อที่แสดง" if account.edit_profile else "สมุดบนเครื่อง")) if account else "สมุดสาธิต"
     garden.profile_initial(label)
+    page = st.session_state.journal_page
+    destinations = {"daily": "ภาพรวม", "record": "บันทึกมื้ออาหาร"}
+    if account is None or (account.weekly_rows and account.favorite_menus):
+        destinations.update(week="ย้อนหลัง 7 วัน", favorites="เมนูโปรด")
     with st.sidebar:
         garden.brand()
         account_menu(account, label, "desktop")
-        record = st.session_state.journal_page == "record"
         st.button("ภาพรวม", key="nav_overview", icon=":material/home:", width="stretch",
-                  type="tertiary" if record else "primary", on_click=open_diary, args=(user_id,))
+                  type="primary" if page == "daily" else "tertiary", on_click=open_diary, args=(user_id,))
         st.button("บันทึกมื้ออาหาร", key="nav_add", icon=":material/restaurant:", width="stretch",
-                  type="primary" if record else "tertiary", on_click=open_record, args=(user_id,))
+                  type="primary" if page == "record" else "tertiary", on_click=open_record, args=(user_id,))
+        for target, icon in (("week", ":material/bar_chart:"), ("favorites", ":material/favorite:")):
+            if target in destinations:
+                st.button(destinations[target], key=f"nav_{target}", icon=icon, width="stretch",
+                          type="primary" if page == target else "tertiary", on_click=st.session_state.update,
+                          kwargs={"journal_page": target})
         if account and account.logout:
             st.button("ออกจากระบบ / Sign out", key="signout", icon=":material/logout:", width="stretch",
                       type="tertiary", on_click=account.logout)
@@ -380,6 +418,9 @@ def navigation(account, user_id):
             garden.brand()
         with profile:
             account_menu(account, label, "mobile")
+        st.session_state.mobile_destination = page if page in destinations else "daily"
+        st.selectbox("หน้าสมุดมื้ออาหาร", list(destinations), format_func=destinations.get,
+                     key="mobile_destination", on_change=open_mobile_page, args=(user_id,))
 
 
 def overview_tools(user_id, demo):
@@ -427,6 +468,8 @@ def show_journal(connect, *, public=False, on_mode_change=None):
             st.button("กลับไปหน้าสรุป", on_click=open_diary, args=(user_id,), icon=":material/arrow_back:")
             state = st.session_state.setdefault(f"draft_{user_id}", {})
             record_meal(demo, user_id, state, account)
+        elif st.session_state.journal_page in ("week", "favorites") and (demo or (account.weekly_rows and account.favorite_menus)):
+            insights_page(demo, user_id, account, st.session_state.journal_page)
         else:
             chosen, goals = overview_tools(user_id, demo)
             daily_dashboard(demo, user_id, account, goals, chosen)

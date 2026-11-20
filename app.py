@@ -126,7 +126,8 @@ def connect(page, settings):
     store = PersonalStore(settings, current)
     return JournalAccount(current.user_id, settings, store.save, store.read, store.reserve, store.add_photo,
                           monthly_quota=store.monthly_quota, display_name=current.display_name,
-                          edit_profile=partial(profile_form, settings, current), logout=logout)
+                          edit_profile=partial(profile_form, settings, current), logout=logout,
+                          weekly_rows=store.weekly_rows, favorite_menus=store.favorite_menus)
 
 
 def finish_sign_in(settings, member):

@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT))
 
 from accounts import DISPLAY_NAME_KEY, Session, SessionEnded, active_session, public_settings, verified_user
 import browser_session as remembered
-from meal_store import StorageError, attach_photo, save_record
+from meal_store import StorageError, attach_photo, save_record, top_menus
 from nutrition import estimate, prepare_image, sample_result
 from public_storage import MonthlyQuota, MonthlyQuotaExceeded, PersonalStore, atlas_client
 
@@ -59,6 +59,56 @@ def test_wrong_owner_cannot_connect_to_data_stores():
     with pytest.raises(StorageError):
         save_record(banana(member().user_id), old.user_id, conn, "test")
     conn.assert_not_called()
+
+
+def test_insights_require_current_owner_before_read():
+    current = member()
+    store = PersonalStore({}, current)
+    with patch("public_storage.verified_user", return_value=(str(uuid4()), current.email)), \
+         patch("public_storage._request") as request:
+        with pytest.raises(StorageError):
+            store.weekly_rows(date(2026, 1, 2))
+        with pytest.raises(StorageError):
+            store.favorite_menus()
+        request.assert_not_called()
+
+
+def test_weekly_summary_read_scopes_dates_and_paginates_without_photos():
+    current = member()
+    store = PersonalStore({"supabase_url": "https://example.invalid", "publishable_key": "public"}, current)
+    first = {"id": "a", "meal_date": "2025-12-30", "total_calories": 100,
+             "protein_g": 4, "carbs_g": 9, "fat_g": 3}
+    second = {**first, "id": "b", "meal_date": "2026-01-02"}
+    with patch("public_storage.verified_user", return_value=(current.user_id, current.email)), \
+         patch("public_storage._request", side_effect=[[first], [second], []]) as request:
+        result = store.weekly_rows(date(2026, 1, 2))
+    assert [row["meal_date"] for row in result] == ["2025-12-30", "2026-01-02"]
+    assert all("id" not in row for row in result)
+    query_params = [call.kwargs["params"] for call in request.call_args_list]
+    assert [params.get("id") for params in query_params] == [None, "gt.a", "gt.b"]
+    for call, params in zip(request.call_args_list, query_params):
+        assert call.args[2]["Authorization"] == "Bearer " + current.access
+        assert params["user_id"] == "eq." + current.user_id
+        assert params["and"] == "(meal_date.gte.2025-12-27,meal_date.lte.2026-01-02)"
+        assert params["order"] == "id.asc"
+        assert params["select"] == "id,meal_date,total_calories,protein_g,carbs_g,fat_g"
+
+
+def test_favorites_include_older_pages_and_have_deterministic_ties():
+    current = member()
+    store = PersonalStore({"supabase_url": "https://example.invalid", "publishable_key": "public"}, current)
+    names = ["ข้าวต้ม", " Rice   Soup ", "z", "d", "b", "a", "c", "ข้าวต้ม", "rice soup"]
+    rows = [{"id": str(i), "menu_name": name} for i, name in enumerate(names)]
+    with patch("public_storage.verified_user", return_value=(current.user_id, current.email)), \
+         patch("public_storage._request", side_effect=[rows[:6], rows[6:], []]) as request:
+        favorites = store.favorite_menus()
+    assert favorites == [("Rice Soup", 2), ("ข้าวต้ม", 2), ("a", 1), ("b", 1), ("c", 1)]
+    assert top_menus(reversed(rows)) == favorites
+    assert top_menus([]) == []
+    for call in request.call_args_list:
+        assert call.kwargs["params"]["select"] == "id,menu_name"
+        assert call.kwargs["params"]["user_id"] == "eq." + current.user_id
+        assert "and" not in call.kwargs["params"]
 
 
 def test_settings_do_not_accept_privileged_key(monkeypatch):

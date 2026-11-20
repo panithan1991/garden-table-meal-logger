@@ -1,6 +1,6 @@
 """Authenticated summaries in Supabase and owner-scoped details in MongoDB Atlas."""
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from urllib.parse import parse_qsl, urlsplit
 from zoneinfo import ZoneInfo
 
@@ -8,7 +8,7 @@ from pymongo import MongoClient, ReturnDocument
 from pymongo.errors import DuplicateKeyError, PyMongoError
 
 from accounts import AccountError, DEFAULT_ANALYSIS_MONTHLY_LIMIT, verified_user
-from meal_store import StorageError, attach_photo, read_day, save_record
+from meal_store import NUTRIENTS, StorageError, _request, attach_photo, read_day, save_record, top_menus
 
 
 DATABASE = "dads5001_meal_logger"
@@ -63,11 +63,15 @@ class PersonalStore:
             raise StorageError("ยืนยันเจ้าของสมุดมื้ออาหารไม่ได้")
         return owner
 
-    def _connections(self):
+    def _sql_connection(self):
         endpoint = self.settings["supabase_url"] + "/rest/v1/personal_meal_logs"
         # ส่งโทเคนของผู้ใช้เพื่อให้ Supabase ตรวจสิทธิ์ระดับแถว
         headers = {"apikey": self.settings["publishable_key"],
                    "Authorization": "Bearer " + self.session.access}
+        return endpoint, headers
+
+    def _connections(self):
+        endpoint, headers = self._sql_connection()
         return endpoint, headers, atlas_client(self.settings["atlas_uri"])
 
     def save(self, meal):
@@ -80,6 +84,31 @@ class PersonalStore:
 
     def read(self, day):
         return read_day(self._require_owner(), day, self._connections, DATABASE)
+
+    def _analytics_rows(self, fields, filters=None):
+        owner = self._require_owner()
+        endpoint, headers = self._sql_connection()
+        params = {"user_id": f"eq.{owner}", "select": ",".join(("id", *fields)),
+                  "order": "id.asc", "limit": 500, **(filters or {})}
+        # อ่านเฉพาะฟิลด์สรุป เลื่อนหน้าด้วยรหัสมื้อเพื่อให้นับประวัติได้ครบ
+        while True:
+            rows = _request("GET", endpoint, headers, params=dict(params))
+            if not rows:
+                return
+            for row in rows:
+                yield {field: row[field] for field in fields}
+            params["id"] = f"gt.{rows[-1]['id']}"
+
+    def weekly_rows(self, end_day):
+        end = date.fromisoformat(str(end_day))
+        start = end - timedelta(days=6)
+        return list(self._analytics_rows(
+            ("meal_date", *NUTRIENTS),
+            {"and": f"(meal_date.gte.{start},meal_date.lte.{end})"},
+        ))
+
+    def favorite_menus(self):
+        return top_menus(self._analytics_rows(("menu_name",)))
 
     def add_photo(self, meal_id, photo):
         return attach_photo(meal_id, self._require_owner(), photo, self._connections, DATABASE)

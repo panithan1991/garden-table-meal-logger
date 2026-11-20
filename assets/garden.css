@@ -47,22 +47,22 @@
 [data-testid="stSidebar"] [data-testid="stSidebarUserContent"] {box-sizing:border-box; padding:18px 20px 24px; flex:1;}
 [data-testid="stSidebar"] .gt-brand {color:#fff;margin:6px 0 24px;}
 [data-testid="stSidebar"] .gt-brand img {filter:brightness(0) invert(1);}
-[data-testid="stSidebar"] :is(.st-key-profile,.st-key-nav_overview,.st-key-nav_add,.st-key-signout) button {
+[data-testid="stSidebar"] :is(.st-key-profile,[class*="st-key-nav_"],.st-key-signout) button {
   min-height:49px; border:1px solid transparent; background:transparent; color:#f2fdff;
   justify-content:flex-start; padding-inline:14px;
 }
-[data-testid="stSidebar"] :is(.st-key-profile,.st-key-nav_overview,.st-key-nav_add,.st-key-signout) button p {color:inherit; font-size:1.03rem;}
-[data-testid="stSidebar"] :is(.st-key-nav_overview,.st-key-nav_add) button[kind="primary"] {background:#386d73;}
+[data-testid="stSidebar"] :is(.st-key-profile,[class*="st-key-nav_"],.st-key-signout) button p {color:inherit; font-size:1.03rem;}
+[data-testid="stSidebar"] [class*="st-key-nav_"] button[kind="primary"] {background:#386d73;}
 [data-testid="stSidebar"] .st-key-profile [data-testid="stPopoverButton"] {background:#114e55; border:1px solid #568085; margin-bottom:10px;}
 .st-key-profile [data-testid="stPopoverButton"]::before {
   content:var(--gt-initial,"•"); display:grid; place-items:center; flex:none; width:32px; height:32px;
   border-radius:50%; color:#003d42; background:#81e5dc; line-height:1; font-weight:700; margin-right:.3rem;
 }
-[data-testid="stSidebar"] :is(.st-key-profile,.st-key-nav_overview,.st-key-nav_add,.st-key-signout) button:hover {
+[data-testid="stSidebar"] :is(.st-key-profile,[class*="st-key-nav_"],.st-key-signout) button:hover {
   color:white; background:#1a545a; border-color:#52868b;
 }
 [data-testid="stSidebar"] button:focus-visible {outline-color:#acfff6;}
-[data-testid="stSidebar"] .st-key-signout {margin-top:clamp(2rem,31vh,23rem);}
+[data-testid="stSidebar"] .st-key-signout {margin-top:clamp(1rem,15vh,12rem);}
 [data-testid="stSidebar"] [data-testid="stSidebarCollapseButton"] button {color:#ecffff;}
 .st-key-mobile_head {display:none;}
 @media (min-width:761px) {
