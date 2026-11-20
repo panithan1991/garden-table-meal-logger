@@ -462,8 +462,15 @@ def show_journal(connect, *, public=False, on_mode_change=None):
     with page:
         navigation(account, user_id)
         if public and demo:
-            st.button("เปิดสมุดมื้ออาหารส่วนตัว", key="personal_journal_link", icon=":material/login:",
-                      on_click=lambda: st.session_state.update(journal_mode="เชื่อมต่อจริง"))
+            with st.container(key="personal_journal_entry"):
+                message, action = st.columns([3, 2], vertical_alignment="center")
+                message.html(
+                    '<div class="gt-journal-invite" lang="th"><strong>คุณกำลังใช้สมุดสาธิต</strong>'
+                    '<p>เข้าสู่ระบบด้วย Google เพื่อเก็บประวัติมื้ออาหารของคุณไว้ดูย้อนหลัง</p></div>'
+                )
+                action.button("เปิดสมุดมื้ออาหารส่วนตัว", key="personal_journal_link", icon=":material/menu_book:",
+                              type="primary", width="stretch", on_click=st.session_state.update,
+                              kwargs={"journal_mode": "เชื่อมต่อจริง"})
         if st.session_state.journal_page == "record":
             st.button("กลับไปหน้าสรุป", on_click=open_diary, args=(user_id,), icon=":material/arrow_back:")
             state = st.session_state.setdefault(f"draft_{user_id}", {})

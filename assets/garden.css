@@ -37,6 +37,28 @@
 .st-key-page_head {margin-bottom:.5rem;}
 .st-key-controls {margin:.4rem 0 .8rem;}
 
+/* The public demo has one prominent doorway to the member's own journal. */
+.st-key-personal_journal_entry {
+  container-type:inline-size;
+  padding:clamp(16px,2vw,26px); border-radius:18px;
+  background:linear-gradient(110deg,#003b42,#075950); color:white;
+}
+.st-key-personal_journal_entry [data-testid="stHorizontalBlock"] {
+  display:grid; grid-template-columns:minmax(0,1fr) auto; gap:14px 24px; align-items:center;
+}
+.st-key-personal_journal_entry [data-testid="stColumn"] {width:100%; min-width:0;}
+.gt-journal-invite strong {display:block; color:white; font-size:clamp(1.06rem,1.6vw,1.35rem); line-height:1.4;}
+.gt-journal-invite p {margin:.25rem 0 0; color:#dbf3ee; font-size:.96rem; line-height:1.55;}
+.st-key-personal_journal_entry button[kind="primary"]:not(:disabled) {
+  min-height:52px; padding:.65rem 1.3rem; color:#003b42; background:#aaf5dc; border-color:#aaf5dc;
+}
+.st-key-personal_journal_entry button[kind="primary"] p {color:inherit; font-weight:720; font-size:1.05rem;}
+.st-key-personal_journal_entry button[kind="primary"]:not(:disabled):hover {background:#d0ffe9; border-color:#d0ffe9;}
+.st-key-personal_journal_entry button[kind="primary"]:focus-visible {outline:3px solid white; outline-offset:3px;}
+@container (max-width:36rem) {
+  .st-key-personal_journal_entry [data-testid="stHorizontalBlock"] {grid-template-columns:minmax(0,1fr);}
+}
+
 /* Signed-in profile and navigation. The mobile account controls share the same actions. */
 .gt-brand {display:flex; align-items:center; gap:.6rem; color:#00454b; font-weight:730; line-height:1.35;
   white-space:nowrap; font-size:clamp(1.2rem,1.76vw,1.7rem); letter-spacing:-.04em;}
