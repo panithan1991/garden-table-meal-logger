@@ -11,6 +11,8 @@ __pycache__/
 *.xdv
 # Local teaching materials and administration
 proposal/
+report/
+design_preview_teal/
 make-setup.md
 design-qa.md
 account-qa.md
@@ -22,4 +24,6 @@ pipeline.py
 storage.py
 migrate_details.py
 tests/live_personal.py
+tests/test_local_export.py
+deploy/cloud_credentials.py
 meal_logs.sql

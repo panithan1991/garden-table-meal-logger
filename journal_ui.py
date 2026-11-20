@@ -172,16 +172,20 @@ def record_meal(demo, user_id, state, account):
                 st.warning("ยังไม่ได้เปิดการวิเคราะห์ภาพในโควตาฟรี คุณยังเปิดประวัติที่เคยบันทึกได้")
                 return
             label = "ดูผลตัวอย่าง" if demo else "ส่งรูปให้ Make วิเคราะห์"
-            eligible = True
-            if not demo and account.settings.get("auth_ready"):
-                eligible = st.checkbox("ฉันอายุ 18 ปีขึ้นไป และกำลังใช้การวิเคราะห์จากประเทศไทย",
-                                       key=f"vision_eligible_{scope}")
-            consent = demo or st.checkbox(
-                "ฉันยินยอมส่งรูปอาหารจานนี้ให้ Make และ Gemini เพื่อประมาณรายการวัตถุดิบ",
-                key=f"consent_{scope}_{photo_hash}", help="ใช้รูปที่มีแต่อาหาร งดส่งใบหน้า ชื่อ หรือข้อมูลสุขภาพส่วนตัว ผู้ให้บริการ Gemini Free อาจตรวจรูปและใช้ปรับปรุงบริการ",
-            )
+            consent = True
+            if not demo:
+                consent_key = f"consent_{scope}_{photo_hash}"
+                if account.settings.get("auth_ready"):
+                    st.caption("เมื่อส่งรูป คุณยืนยันว่ามีอายุ 18 ปีขึ้นไปและใช้งานจากประเทศไทยตามเงื่อนไขของช่วงทดลอง")
+                    # ขอความยินยอมตามข้อความใหม่ แม้ผู้ใช้จะเปิดรูปนี้ค้างไว้ก่อนอัปเดต
+                    consent_key = f"pilot_consent_{scope}_{photo_hash}"
+                consent = st.checkbox(
+                    "ฉันยินยอมส่งรูปอาหารจานนี้ให้ Make และ Gemini เพื่อประมาณรายการวัตถุดิบ",
+                    key=consent_key,
+                    help="ใช้รูปที่มีแต่อาหาร งดส่งใบหน้า ชื่อ หรือข้อมูลสุขภาพส่วนตัว ผู้ให้บริการ Gemini Free อาจตรวจรูปและใช้ปรับปรุงบริการ",
+                )
             has_quota = quota_panel is None or (quota is not None and quota.remaining > 0)
-            if st.button(label, key=f"analyze_{scope}", type="primary", disabled=not (consent and eligible and has_quota)):
+            if st.button(label, key=f"analyze_{scope}", type="primary", disabled=not (consent and has_quota)):
                 try:
                     with st.spinner("กำลังอ่านรายการอาหารจากรูป…"):
                         if demo:

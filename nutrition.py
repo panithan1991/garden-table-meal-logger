@@ -20,6 +20,7 @@ class NutritionReferenceError(ValueError):
     """A nutrition reference could not be retrieved or matched."""
 
 
+# จัดภาพให้มีขนาดและรูปแบบเดียวกันก่อนส่งไป Make
 def prepare_image(raw):
     if not raw or len(raw) > 8 * 1024**2:
         raise ValueError("Image exceeds 8 MB.")
@@ -43,6 +44,7 @@ def analyze(jpeg, settings):
     if not settings["live_enabled"] or not re.fullmatch(r"https://hook\.[a-z0-9-]+\.make\.com/[A-Za-z0-9_-]+", url):
         raise ValueError("Configure the dedicated free meal webhook first.")
     try:
+        # แปลงภาพ JPEG เป็น Base64 เพื่อใส่ในคำขอ JSON
         response = requests.post(url, headers={"x-make-apikey": settings["make_key"]},
                                  json={"mime_type": "image/jpeg", "image_base64": base64.b64encode(jpeg).decode("ascii")},
                                  timeout=(8, 175), allow_redirects=False)
@@ -50,6 +52,7 @@ def analyze(jpeg, settings):
         data = response.json()
     except (requests.RequestException, ValueError):
         raise ValueError("Make has not returned a valid JSON result.") from None
+    # ถ้า Make ส่งคำตอบเต็มของ Gemini ให้ดึงข้อความ JSON ข้างใน
     if isinstance(data, dict) and "candidates" in data:
         try:
             data = json.loads(data["candidates"][0]["content"]["parts"][0]["text"])
@@ -123,6 +126,7 @@ def estimate(analysis, settings, demo=False):
             fdc_id, description, per100 = 173944, "Bananas, raw", BANANA
         else:
             fdc_id, description, per100 = _reference(item["usda_query"], settings.get("usda_key",""))
+        # ปรับค่าอ้างอิงต่อ 100 กรัมตามน้ำหนักที่กินจริง
         contribution = {k: per100[k] * grams / 100 for k in totals}
         for nutrient, value in contribution.items():
             totals[nutrient] += value

@@ -65,6 +65,7 @@ def _request(method, endpoint, headers, **kwargs):
         return rows
 
 
+# ตรวจว่ารายละเอียดและยอดสรุปจากสองฐานเป็นมื้อเดียวกัน
 def _join(row, document):
     if (document is None or row.get("mongo_detail_id") != document["_id"]
             or _summary(row) != document["summary"]):
@@ -89,6 +90,7 @@ def save_record(meal, owner, connections, database):
     if "health_advice" in meal:
         details["health_advice"] = meal["health_advice"]
     meal_id = summary["id"]
+    # ใช้รหัสเดียวกันใน MongoDB และ Supabase เพื่อจับคู่ตอนอ่าน
     document = {"_id": meal_id, "summary": summary, "details": details}
     endpoint, headers, client = connections()
     try:
@@ -107,6 +109,7 @@ def save_record(meal, owner, connections, database):
             rows = _request("GET", endpoint, headers, params={"id": f"eq.{meal_id}", "user_id": f"eq.{owner}", "select": "*"})
             if len(rows) != 1:
                 raise StorageError("ยังไม่พบแถวที่บันทึกใน Supabase")
+            # อ่านกลับทั้งสองฐานก่อนยืนยันว่าบันทึกสำเร็จ
             return _join(rows[0], collection.find_one({"_id": meal_id, "summary.user_id": owner}))
     except PyMongoError:
         raise StorageError("ติดต่อฐานข้อมูล MongoDB สำหรับมื้อนี้ไม่ได้") from None
