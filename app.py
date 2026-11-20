@@ -1,4 +1,5 @@
 """Garden Table: an offline demo and a separate, authenticated personal journal."""
+from functools import partial
 from secrets import token_hex
 
 import streamlit as st
@@ -81,26 +82,24 @@ def login_screen(settings):
     st.button("กลับไปลองโหมดสาธิต", on_click=reset_view)
 
 
-def profile_form(settings, current):
+def profile_form(settings, current, surface):
     if current.display_name:
         st.text(f"ผู้ใช้ · {current.display_name}")
-    label = "แก้ไขชื่อที่แสดง" if current.display_name else "ตั้งชื่อที่แสดง"
-    with st.expander(label, expanded=not current.display_name):
-        st.caption("ใช้ชื่อเล่นหรือชื่อที่อยากเห็นในสมุดมื้ออาหารส่วนตัว")
-        with st.form("garden_display_name"):
-            name = st.text_input("ชื่อที่แสดง", value=current.display_name, max_chars=DISPLAY_NAME_MAX_LENGTH)
-            submitted = st.form_submit_button("บันทึกชื่อ")
-        if submitted:
-            try:
-                st.session_state.member = save_display_name(settings, current, name)
-            except SessionEnded:
-                st.session_state.session_ended = True
-                st.rerun()
-            except AccountError as error:
-                st.error(str(error))
-            else:
-                st.session_state.account_notice = "บันทึกชื่อที่แสดงแล้ว"
-                st.rerun()
+    st.caption("ใช้ชื่อเล่นหรือชื่อที่อยากเห็นในสมุดมื้ออาหารส่วนตัว")
+    with st.form(f"garden_display_name_{surface}"):
+        name = st.text_input("ชื่อที่แสดง", value=current.display_name, max_chars=DISPLAY_NAME_MAX_LENGTH)
+        submitted = st.form_submit_button("บันทึกชื่อ")
+    if submitted:
+        try:
+            st.session_state.member = save_display_name(settings, current, name)
+        except SessionEnded:
+            st.session_state.session_ended = True
+            st.rerun()
+        except AccountError as error:
+            st.error(str(error))
+        else:
+            st.session_state.account_notice = "บันทึกชื่อที่แสดงแล้ว"
+            st.rerun()
 
 
 def connect(page, settings):
@@ -122,13 +121,11 @@ def connect(page, settings):
             st.button("ออกจากระบบ / Sign out", on_click=logout)
         st.stop()
     st.session_state.member = current
-    with page:
-        profile_form(settings, current)
-        st.button("ออกจากระบบ / Sign out", on_click=logout)
     # ผูกการอ่านและบันทึกมื้อกับบัญชีที่ผ่านการยืนยัน
     store = PersonalStore(settings, current)
     return JournalAccount(current.user_id, settings, store.save, store.read, store.reserve, store.add_photo,
-                          monthly_quota=store.monthly_quota)
+                          monthly_quota=store.monthly_quota, display_name=current.display_name,
+                          edit_profile=partial(profile_form, settings, current), logout=logout)
 
 
 def finish_sign_in(settings, member):
@@ -175,7 +172,7 @@ def sync_browser(settings, callback):
 
 def main():
     st.set_page_config(page_title="AI Meal Logger · Garden Table", page_icon=ROOT / "assets" / "meal-leaves.webp",
-                       layout="wide", initial_sidebar_state="collapsed")
+                       layout="wide", initial_sidebar_state="expanded")
     settings = public_settings()
     callback = any(k in st.query_params for k in ("code", "error", "error_code"))
     if callback or st.query_params.get("signin") == "1":

@@ -5,7 +5,6 @@ import io
 import re
 from dataclasses import dataclass
 from datetime import date, datetime
-from functools import partial
 from html import escape
 from pathlib import Path
 from typing import Callable
@@ -31,6 +30,9 @@ class JournalAccount:
     reserve: Callable
     add_photo: Callable | None = None
     monthly_quota: Callable[[], MonthlyQuota] | None = None
+    display_name: str = ""
+    edit_profile: Callable[[str], None] | None = None
+    logout: Callable[[], None] | None = None
 
 
 def escape_markdown(value):
@@ -204,7 +206,7 @@ def record_meal(demo, user_id, state, account):
         meal_id = state["meal_id"]
         with st.form(f"review_{meal_id}"):
             meal_type = st.selectbox("ประเภทมื้อ", MEAL_TYPES, index=3)
-            meal_date = st.date_input("วันที่กิน", value=today_bangkok(), max_value=today_bangkok())
+            meal_date = st.date_input("วันที่กิน", value=preferences(user_id)["day"], max_value=today_bangkok())
             ingredients = []
             for index, ingredient in enumerate(analysis["ingredients"]):
                 grams = st.number_input(
@@ -257,8 +259,28 @@ def persist(demo, state, account):
     st.rerun()
 
 
-def open_diary(user_id, meal_date):
-    st.session_state[f"day_{user_id}"] = date.fromisoformat(meal_date)
+def preferences(user_id):
+    # Keep the selected day and goals when Streamlit removes the overview widgets on navigation.
+    return st.session_state.setdefault(f"journal_prefs_{user_id}", {
+        "day": today_bangkok(),
+        "goals": {field: target for field, _, _, target in NUTRIENTS},
+    })
+
+
+def select_day(user_id):
+    chosen = st.session_state[f"day_{user_id}"]
+    if chosen:
+        preferences(user_id)["day"] = chosen
+
+
+def set_goal(user_id, field):
+    preferences(user_id)["goals"][field] = st.session_state[f"goal_{user_id}_{field}"]
+
+
+def open_diary(user_id, meal_date=None):
+    if meal_date is not None:
+        preferences(user_id)["day"] = date.fromisoformat(meal_date)
+        st.session_state.pop(f"day_{user_id}", None)
     st.session_state.journal_page = "daily"
 
 
@@ -272,7 +294,6 @@ def open_record(user_id):
 
 
 def daily_dashboard(demo, user_id, account, goals, chosen):
-    garden.hero(chosen, today_bangkok(), partial(open_record, user_id))
     day = chosen.isoformat()
     preview = False
     if demo:
@@ -283,8 +304,7 @@ def daily_dashboard(demo, user_id, account, goals, chosen):
             rows = example_meals()
     else:
         cache_key = (user_id, day)
-        refresh = st.button("อ่านข้อมูลจากฐานข้อมูล", key="live_refresh")
-        if refresh or st.session_state.get("reload_day") == cache_key or (account.settings.get("auth_ready") and cache_key not in st.session_state.live_days):
+        if st.session_state.get("reload_day") == cache_key or (account.settings.get("auth_ready") and cache_key not in st.session_state.live_days):
             st.session_state.pop("reload_day", None)
             try:
                 st.session_state.live_days[cache_key] = account.read(day)
@@ -323,38 +343,88 @@ def daily_dashboard(demo, user_id, account, goals, chosen):
         st.caption("สองมื้อนี้เป็นตัวอย่าง เมื่อคุณบันทึกมื้อแรก หน้านี้จะแสดงเฉพาะมื้อที่คุณทดลองบันทึก")
 
 
+def account_menu(account, label, surface):
+    key = "mobile_profile" if surface == "mobile" else "profile"
+    with st.container(key=key), st.popover(escape_markdown(label), width="stretch"):
+        if account and account.edit_profile:
+            account.edit_profile(surface)
+            if surface == "mobile":
+                st.button("ออกจากระบบ / Sign out", key="mobile_signout", icon=":material/logout:",
+                          on_click=account.logout)
+        else:
+            st.caption("สมุดสาธิตเก็บข้อมูลชั่วคราวในเซสชันนี้" if not account else "สมุดอาหารสำหรับแล็บบนเครื่อง")
+
+
+def navigation(account, user_id):
+    label = (account.display_name or ("ตั้งชื่อที่แสดง" if account.edit_profile else "สมุดบนเครื่อง")) if account else "สมุดสาธิต"
+    garden.profile_initial(label)
+    with st.sidebar:
+        garden.brand()
+        account_menu(account, label, "desktop")
+        record = st.session_state.journal_page == "record"
+        st.button("ภาพรวม", key="nav_overview", icon=":material/home:", width="stretch",
+                  type="tertiary" if record else "primary", on_click=open_diary, args=(user_id,))
+        st.button("บันทึกมื้ออาหาร", key="nav_add", icon=":material/restaurant:", width="stretch",
+                  type="primary" if record else "tertiary", on_click=open_record, args=(user_id,))
+        if account and account.logout:
+            st.button("ออกจากระบบ / Sign out", key="signout", icon=":material/logout:", width="stretch",
+                      type="tertiary", on_click=account.logout)
+    # มือถือใช้เมนูบัญชีด้านบน จึงเข้าถึงการแก้ชื่อและออกจากระบบได้แม้แถบข้างพับอยู่
+    with st.container(key="mobile_head"):
+        brand, profile = st.columns([1.2, 1], vertical_alignment="center")
+        with brand:
+            garden.brand()
+        with profile:
+            account_menu(account, label, "mobile")
+
+
+def overview_tools(user_id, demo):
+    current = preferences(user_id)
+    chosen = current["day"]
+    with st.container(key="page_head"):
+        title, goal = st.columns([3, 1], vertical_alignment="center")
+        title.title("โภชนาการวันนี้" if chosen == today_bangkok() else "โภชนาการรายวัน")
+        with goal.container(key="goals"), st.popover("เป้าหมายรายวัน", icon=":material/tune:", width="stretch"):
+            for field, label, unit, _ in NUTRIENTS:
+                st.number_input(f"เป้าหมาย{label} ({unit})", min_value=1, value=current["goals"][field],
+                                key=f"goal_{user_id}_{field}", on_change=set_goal, args=(user_id, field))
+    with st.container(key="controls"):
+        calendar, add, _ = st.columns([1.3, 1.15, .8])
+        with calendar.container(key="date_pop"), st.popover(garden.thai_date(chosen), icon=":material/calendar_today:", width="stretch"):
+            st.date_input("เลือกวันที่", value=chosen, max_value=today_bangkok(), min_value=date(2000, 1, 1),
+                          format="DD/MM/YYYY", key=f"day_{user_id}", on_change=select_day, args=(user_id,))
+            if not demo:
+                if st.button("อ่านข้อมูลจากฐานข้อมูล", key="live_refresh", icon=":material/refresh:"):
+                    st.session_state.reload_day = (user_id, chosen.isoformat())
+        add.button("บันทึกมื้ออาหาร", key="add_top", icon=":material/add:", type="primary",
+                   width="stretch", on_click=open_record, args=(user_id,))
+    return chosen, current["goals"]
+
+
 def show_journal(connect, *, public=False, on_mode_change=None):
     garden.apply_theme()
     st.session_state.setdefault("demo_meals", {})
     st.session_state.setdefault("live_days", {})
     st.session_state.setdefault("journal_page", "daily")
+    st.session_state.setdefault("journal_mode", "สาธิต")
     page = st.container()
-    with st.expander("วันที่ โหมดใช้งาน และเป้าหมายรายวัน"):
-        mode = st.radio("โหมดใช้งาน", ["สาธิต", "เชื่อมต่อจริง"], horizontal=True, key="journal_mode", on_change=on_mode_change)
-        demo = mode == "สาธิต"
-        account = None if demo else connect(page)
-        user_id = "demo-user" if demo else account.user_id
-        chosen = st.date_input("เลือกวันที่", value=today_bangkok(), max_value=today_bangkok(), key=f"day_{user_id}")
-        if demo:
-            st.caption("โหมดสาธิตเก็บมื้อที่ทดลองบันทึกไว้ในเซสชันนี้")
-        else:
-            st.caption("ประวัติมื้ออาหารของบัญชีที่กำลังใช้งาน")
-        goals = {}
-        for column, (field, label, unit, target) in zip(st.columns(4), NUTRIENTS):
-            goals[field] = column.number_input(f"เป้าหมาย{label} ({unit})", min_value=1, value=target,
-                                               key=f"goal_{user_id}_{field}")
-
+    if not public:
+        st.radio("โหมดใช้งาน", ["สาธิต", "เชื่อมต่อจริง"], horizontal=True, key="journal_mode", on_change=on_mode_change)
+    demo = st.session_state.journal_mode == "สาธิต"
+    # ยืนยันบัญชีก่อนอ่านประวัติหรือแสดงเมนูสมาชิกทุกครั้ง
+    account = None if demo else connect(page)
+    user_id = "demo-user" if demo else account.user_id
     with page:
-        garden.masthead(chosen, demo)
+        navigation(account, user_id)
         if public and demo:
-            st.button("เปิดสมุดมื้ออาหารส่วนตัว", key="personal_journal_link",
+            st.button("เปิดสมุดมื้ออาหารส่วนตัว", key="personal_journal_link", icon=":material/login:",
                       on_click=lambda: st.session_state.update(journal_mode="เชื่อมต่อจริง"))
         if st.session_state.journal_page == "record":
-            st.button("กลับไปหน้าสรุป", on_click=open_diary, args=(user_id, chosen.isoformat()),
-                      icon=":material/arrow_back:")
+            st.button("กลับไปหน้าสรุป", on_click=open_diary, args=(user_id,), icon=":material/arrow_back:")
             state = st.session_state.setdefault(f"draft_{user_id}", {})
             record_meal(demo, user_id, state, account)
         else:
+            chosen, goals = overview_tools(user_id, demo)
             daily_dashboard(demo, user_id, account, goals, chosen)
     with st.expander("การทำงานของระบบ"):
         st.subheader("จากรูปหนึ่งจานสู่ยอดรวมรายวัน")

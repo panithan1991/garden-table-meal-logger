@@ -39,7 +39,7 @@ def _ingredients(row):
     if "illustrative_ingredients" in row:
         return f'<p>{escape(row["illustrative_ingredients"])}</p><small>ค่าประมาณสำหรับแสดงตัวอย่าง</small>'
     lines = []
-    for ingredient in row["ingredients"]:
+    for ingredient in row.get("ingredients") or []:
         name = escape(ingredient["item"])
         fdc_id = str(ingredient.get("fdc_id", ""))
         if fdc_id.isascii() and fdc_id.isdecimal():
@@ -48,6 +48,8 @@ def _ingredients(row):
             name += f' · <a href="{url}" target="_blank" rel="noopener noreferrer">USDA · {food}</a>'
         grams = float(ingredient["grams"])
         lines.append(f"<tr><td>{name}</td><td>{grams:g}</td></tr>")
+    if not lines:
+        return "<p>มื้อนี้ยังไม่มีรายละเอียดวัตถุดิบ</p>"
     return ("<table><thead><tr><th scope='col'>วัตถุดิบ</th><th scope='col'>ปริมาณที่กิน (กรัม)</th>"
             "</tr></thead><tbody>" + "".join(lines) + "</tbody></table>")
 
@@ -71,8 +73,9 @@ def show_meals(rows, *, demo):
         name, kind = escape(row["menu_name"]), escape(row["meal_type"])
         kcal = float(row["total_calories"])
         items.append(
-            f'<details class="gj-meal"><summary>{photo}<span class="gj-dish"><strong>{name}</strong>'
-            f'<small>{kind}</small></span><span class="gj-kcal">{kcal:,.0f} <small>kcal</small></span>'
-            f'</summary><div class="gj-detail">{_ingredients(row)}{attribution}</div></details>'
+            f'<details class="gt-meal"><summary>{photo}<span class="gt-meal-title"><strong>{name}</strong>'
+            f'<small>{kind}</small></span><span class="gt-meal-kcal">{kcal:,.0f} kcal</span>'
+            f'<span class="gt-chevron" aria-hidden="true">›</span>'
+            f'</summary><div class="gt-detail">{_ingredients(row)}{attribution}</div></details>'
         )
-    st.html('<div class="gj-meals">' + "".join(items) + '</div>')
+    st.html('<div class="gt-meals" lang="th">' + "".join(items) + '</div>')
