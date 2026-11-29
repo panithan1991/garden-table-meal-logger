@@ -8,7 +8,7 @@ from pymongo import MongoClient, ReturnDocument
 from pymongo.errors import DuplicateKeyError, PyMongoError
 
 from accounts import AccountError, DEFAULT_ANALYSIS_MONTHLY_LIMIT, verified_user
-from meal_store import NUTRIENTS, StorageError, _request, attach_photo, read_day, save_record, top_menus
+from meal_store import NUTRIENTS, StorageError, _photo, _request, attach_photo, read_day, save_record, top_menus
 
 
 DATABASE = "dads5001_meal_logger"
@@ -46,6 +46,21 @@ def atlas_client(uri):
                            socketTimeoutMS=8000)
     except (ValueError, PyMongoError, TypeError):
         raise StorageError("ยังเชื่อมฐานรายละเอียดบนคลาวด์ไม่ได้ กรุณาตรวจการตั้งค่า Atlas") from None
+
+
+def _latest_menu_photo(collection, owner, meal_ids):
+    # IDs come from saved SQL summaries, ordered newest first. Old meals may have no photo.
+    for start in range(0, len(meal_ids), 100):
+        query = {"_id": {"$in": meal_ids[start:start + 100]}, "summary.user_id": owner,
+                 "details.photo_jpeg": {"$type": "string"}}
+        with collection.find(query, {"_id": 0, "details.photo_jpeg": 1},
+                             sort=[("summary.meal_date", -1), ("_id", -1)], batch_size=1) as matches:
+            for document in matches:
+                try:
+                    return _photo(document["details"]["photo_jpeg"])
+                except StorageError:
+                    continue  # A damaged thumbnail should not hide an older valid one.
+    return None
 
 
 class PersonalStore:
@@ -88,7 +103,7 @@ class PersonalStore:
     def _analytics_rows(self, fields, filters=None):
         owner = self._require_owner()
         endpoint, headers = self._sql_connection()
-        params = {"user_id": f"eq.{owner}", "select": ",".join(("id", *fields)),
+        params = {"user_id": f"eq.{owner}", "select": ",".join(dict.fromkeys(("id", *fields))),
                   "order": "id.asc", "limit": 500, **(filters or {})}
         # อ่านเฉพาะฟิลด์สรุป เลื่อนหน้าด้วยรหัสมื้อเพื่อให้นับประวัติได้ครบ
         while True:
@@ -109,6 +124,31 @@ class PersonalStore:
 
     def favorite_menus(self):
         return top_menus(self._analytics_rows(("menu_name",)))
+
+    def recommendation_rows(self, end_day: date):
+        """Rank using lightweight owner summaries; use their IDs to fetch selected photos."""
+        return self._analytics_rows(("id", "meal_date", "menu_name", *NUTRIENTS),
+                                    {"meal_date": f"lte.{end_day.isoformat()}"})
+
+    def recommendation_photos(self, meal_ids_by_name):
+        """Return at most one valid saved JPEG for each recommended historical dish."""
+        if len(meal_ids_by_name) > 3:
+            raise ValueError("Expected at most three recommended dishes")
+        groups = {name: [value for value in ids if isinstance(value, str) and value]
+                  for name, ids in meal_ids_by_name.items() if ids}
+        if not any(groups.values()):
+            return {}
+        owner = self._require_owner()
+        photos = {}
+        try:
+            with atlas_client(self.settings["atlas_uri"]) as client:
+                for name, ids in groups.items():
+                    photo = _latest_menu_photo(client[DATABASE].meal_details, owner, ids)
+                    if photo:
+                        photos[name] = photo
+        except PyMongoError:
+            raise StorageError("ยังอ่านรูปเมนูที่เคยบันทึกไม่ได้") from None
+        return photos
 
     def behavior_rows(self, start_day: date | None, end_day: date):
         """Stream saved macros through the end date; no lower bound for all time."""

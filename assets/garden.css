@@ -124,6 +124,42 @@
 .gt-value,.gt-meal-kcal {font-weight:650; font-variant-numeric:tabular-nums; white-space:nowrap;}
 .gt-percent {font-size:.91em; text-align:center; background:var(--pill); color:var(--label);}
 
+/* Next-meal suggestions flow with the width available inside the dashboard. */
+.next-meal-grid {
+  display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr));
+  gap:clamp(10px,1.2vw,18px);
+}
+.next-meal-grid .next-meal-option {
+  min-width:0; padding:clamp(16px,1.6vw,24px); border:1px solid var(--gt-line); border-radius:16px;
+  background:white; color:var(--gt-ink); display:flex; flex-direction:column; align-items:flex-start;
+  gap:.45rem; overflow-wrap:anywhere;
+}
+.next-meal-grid .next-meal-source {
+  display:inline-block; background:#d9f2eb; color:#07594e; border-radius:999px; padding:.15rem .65rem;
+  font-size:.8rem; font-weight:650; line-height:1.55;
+}
+.next-meal-grid .next-meal-source.is-starter {color:#5f4e2b; background:#f5eedf;}
+.next-meal-photo,.next-meal-no-photo {
+  width:100%; aspect-ratio:1.7; margin:0 0 .35rem; overflow:hidden; border-radius:10px;
+}
+.next-meal-photo {position:relative;background:#edf3ef;}
+.next-meal-photo img {display:block;width:100%;height:100%;object-fit:cover;}
+.next-meal-photo figcaption {
+  position:absolute;bottom:.45rem;right:.5rem;background:#133737e8;color:white;
+  border-radius:.3rem;padding:.12rem .45rem;font-size:.73rem;line-height:1.5;
+}
+.next-meal-no-photo {
+  display:grid;place-content:center;background:#eef3f2;color:var(--gt-muted);font-size:.86rem;
+}
+.next-meal-grid .next-meal-option h4 {
+  margin:.15rem 0 0; padding:0; font-size:clamp(1.08rem,1.35vw,1.35rem); line-height:1.4; font-weight:680;
+}
+.next-meal-grid .next-meal-portion {margin:0; font-size:.9rem; line-height:1.55; color:var(--gt-muted);}
+.next-meal-grid .next-meal-reason {
+  width:100%; box-sizing:border-box; margin:auto 0 0; padding-top:.6rem; border-top:1px solid var(--gt-line);
+  color:var(--gt-ink); font-size:.94rem; line-height:1.55;
+}
+
 /* An expandable meal keeps the owner's original photo, description and USDA links together. */
 .gt-meals-heading {margin:.5rem 0 .12rem;}
 .st-key-meal_behavior_layout {container: meal-dashboard / inline-size;}

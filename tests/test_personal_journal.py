@@ -72,7 +72,87 @@ def test_insights_require_current_owner_before_read():
             store.favorite_menus()
         with pytest.raises(StorageError):
             list(store.behavior_rows(None, date(2026, 1, 2)))
+        with pytest.raises(StorageError):
+            list(store.recommendation_rows(date(2026, 1, 2)))
+        with patch("public_storage.atlas_client") as atlas:
+            with pytest.raises(StorageError):
+                store.recommendation_photos({"ข้าว": [str(uuid4())]})
+            atlas.assert_not_called()
         request.assert_not_called()
+
+
+def test_recommendations_page_over_owners_summaries_only():
+    current = member()
+    store = PersonalStore({"supabase_url": "https://example.invalid", "publishable_key": "public"}, current)
+    meal = {"menu_name": "ข้าวไก่ย่าง", "meal_date": "2026-01-02", "total_calories": 500,
+            "protein_g": 25, "carbs_g": 60, "fat_g": 12}
+    with patch("public_storage.verified_user", return_value=(current.user_id, current.email)), \
+         patch("public_storage._request", side_effect=[[{"id": "a", **meal}], []]) as request:
+        assert list(store.recommendation_rows(date(2026, 1, 2))) == [{"id": "a", **meal}]
+    for call, cursor in zip(request.call_args_list, (None, "gt.a"), strict=True):
+        assert call.args[0] == "GET"
+        assert call.kwargs["params"] == {
+            "user_id": f"eq.{current.user_id}", "meal_date": "lte.2026-01-02",
+            "select": "id,meal_date,menu_name,total_calories,protein_g,carbs_g,fat_g",
+            "order": "id.asc", "limit": 500, **({"id": cursor} if cursor else {}),
+        }
+
+
+def test_recommended_photos_scope_reads_to_selected_owner_meals_and_skip_damaged_photo():
+    from journal_ui import meal_photo
+    owner = member()
+    store = PersonalStore({"atlas_uri": "test"}, owner)
+    photo = meal_photo(prepare_image((ROOT / "assets/banana.jpg").read_bytes()))
+    ids = [str(uuid4()) for _ in range(3)]
+    groups = {"ข้าวปลา": ids[:2], "เต้าหู้": ids[2:], "ไม่มีประวัติ": []}
+    client = MagicMock()
+    collection = client.__getitem__.return_value.meal_details
+    collection.find.side_effect = [
+        nullcontext([{"details": {"photo_jpeg": "broken"}}, {"details": {"photo_jpeg": photo}}]),
+        nullcontext([]),
+    ]
+    with patch("public_storage.verified_user", return_value=(owner.user_id, owner.email)), \
+         patch("public_storage.atlas_client", return_value=nullcontext(client)):
+        assert store.recommendation_photos(groups) == {"ข้าวปลา": photo}
+    assert collection.find.call_count == 2
+    for call, expected_ids in zip(collection.find.call_args_list, [ids[:2], ids[2:]], strict=True):
+        query, projection = call.args
+        assert query == {"_id": {"$in": expected_ids}, "summary.user_id": owner.user_id,
+                         "details.photo_jpeg": {"$type": "string"}}
+        assert projection == {"_id": 0, "details.photo_jpeg": 1}
+        assert call.kwargs == {"sort": [("summary.meal_date", -1), ("_id", -1)], "batch_size": 1}
+
+
+def test_empty_photo_lookup_skips_databases_and_bounds_number_of_dishes():
+    store = PersonalStore({}, member())
+    with patch("public_storage.verified_user") as verify, patch("public_storage.atlas_client") as atlas:
+        assert store.recommendation_photos({}) == {}
+        assert store.recommendation_photos({"ไม่มีรูป": []}) == {}
+        with pytest.raises(ValueError):
+            store.recommendation_photos({str(i): [str(uuid4())] for i in range(4)})
+        verify.assert_not_called()
+        atlas.assert_not_called()
+
+
+def test_next_meal_dashboard_uses_only_saved_demo_meals_and_never_analyzes():
+    with patch("nutrition.analyze") as analyze, patch.object(PersonalStore, "reserve") as reserve:
+        app = AppTest.from_file(str(ROOT / "app.py")).run()
+        app.toggle(key="next_meal_demo-user").set_value(True).run()
+        def cards():
+            assert not app.exception
+            return next(el.proto.body for el in app.get("html") if "สามเมนูสำหรับมื้อถัดไป" in el.proto.body)
+        html = cards()
+        assert html.count(">ไอเดียให้ลอง<") == 3 and ">เคยบันทึก<" not in html
+        from journal_ui import today_bangkok
+        row = dict(banana("demo-user"), menu_name="Test <dish>", meal_date=today_bangkok().isoformat())
+        other = dict(row, user_id="different-demo", menu_name="Other private dish")
+        app.session_state["demo_meals"] = {"mine": row, "other": other}
+        app.run()
+        html = cards()
+        assert "Test &lt;dish&gt;" in html and "Other private dish" not in html
+        assert html.count(">ไอเดียให้ลอง<") == 2 and html.count(">เคยบันทึก<") == 1
+        analyze.assert_not_called()
+        reserve.assert_not_called()
 
 
 def test_weekly_summary_read_scopes_dates_and_paginates_without_photos():

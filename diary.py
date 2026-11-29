@@ -1,11 +1,13 @@
 """Daily journal rows, plus a read-only spread for the first visit in demo mode."""
 
 import base64
+import io
 from functools import lru_cache
 from html import escape
 from pathlib import Path
 
 import streamlit as st
+from PIL import Image
 
 from nutrition import estimate, sample_result
 from meal_store import StorageError, _photo
@@ -28,11 +30,58 @@ def example_meals():
     ]
 
 
-@lru_cache(maxsize=2)
-def _thumbnail(filename):
-    mime = {"demo-chicken.webp": "image/webp", "banana.jpg": "image/jpeg", "apple.png": "image/png"}[filename]
+@lru_cache(maxsize=3)
+def demo_thumbnail_url(filename):
+    mime = {"demo-chicken.webp": "image/webp", "banana.jpg": "image/jpeg", "apple.png": "image/png"}.get(filename)
+    if not mime:
+        return ""
     encoded = base64.b64encode((ASSETS / filename).read_bytes()).decode("ascii")
-    return f'<img class="gj-thumb" alt="" src="data:{mime};base64,{encoded}">'
+    return f"data:{mime};base64,{encoded}"
+
+
+# The rows follow the physical layout of the shipped photo sheet.
+MENU_PHOTO_TILES = (
+    ("ข้าวไก่ย่าง", "สุกี้น้ำเต้าหู้", "ข้าวปลาเผา"),
+    ("โจ๊กหมูใส่ไข่", "ข้าวกะเพราไก่", "ก๋วยเตี๋ยวน้ำไก่ฉีก"),
+    ("ข้าวผัดกุ้ง", "ข้าวผัดผักรวมเต้าหู้", "ข้าวลาบไก่"),
+    ("ข้าวต้มปลา", "ข้าวไข่เจียวหมูสับ", "ขนมจีนน้ำยาปลา"),
+)
+
+
+@lru_cache(maxsize=12)
+def _catalog_photo(row, column):
+    """Only public catalog tiles are cached. Each card receives its own small image."""
+    with Image.open(ASSETS / "next-meal-menu.webp") as sheet:
+        width, height = sheet.size
+        tile = sheet.crop((column * width // 3, row * height // 4,
+                           (column + 1) * width // 3, (row + 1) * height // 4))
+        tile.thumbnail((640, 480))
+        output = io.BytesIO()
+        tile.save(output, format="WEBP", quality=85)
+    return "data:image/webp;base64," + base64.b64encode(output.getvalue()).decode("ascii")
+
+
+def recommendation_picture(name, *, saved_jpeg=None, demo_filename=None):
+    src, label = "", ""
+    if saved_jpeg:
+        try:
+            src = "data:image/jpeg;base64," + _photo(saved_jpeg)
+            label = "รูปจากบันทึก"
+        except StorageError:
+            pass
+    if not src and demo_filename:
+        src = demo_thumbnail_url(demo_filename)
+        label = "ภาพจากสมุดสาธิต"
+    if not src:
+        for row, names in enumerate(MENU_PHOTO_TILES):
+            if name in names:
+                src = _catalog_photo(row, names.index(name))
+                label = "ภาพประกอบ"
+                break
+    if not src:
+        return '<div class="next-meal-no-photo">ยังไม่มีรูปสำหรับเมนูนี้</div>'
+    return (f'<figure class="next-meal-photo"><img src="{src}" alt="{escape(name, quote=True)}">'
+            f'<figcaption>{label}</figcaption></figure>')
 
 
 def _ingredients(row):
@@ -58,7 +107,8 @@ def show_meals(rows, *, demo):
     items = []
     for row in rows:
         thumbnail = row.get("thumbnail") if demo else None
-        photo = _thumbnail(thumbnail) if thumbnail in {"banana.jpg", "apple.png", "demo-chicken.webp"} else ""
+        src = demo_thumbnail_url(thumbnail) if thumbnail else ""
+        photo = f'<img class="gj-thumb" alt="" src="{src}">' if src else ""
         if not demo and row.get("photo_jpeg"):
             try:
                 encoded = _photo(row["photo_jpeg"])

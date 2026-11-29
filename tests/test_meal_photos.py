@@ -1,0 +1,62 @@
+import base64
+import io
+from html.parser import HTMLParser
+from pathlib import Path
+from unittest.mock import patch
+
+from PIL import Image
+from streamlit.testing.v1 import AppTest
+
+from diary import MENU_PHOTO_TILES, recommendation_picture
+from next_meal import STARTER_MENUS
+
+
+class Images(HTMLParser):
+    def __init__(self, html):
+        super().__init__()
+        self.sources = []
+        self.feed(html)
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "img":
+            self.sources.append(dict(attrs)["src"])
+
+
+def test_every_starter_shows_its_own_decodable_local_picture():
+    names = [name for row in MENU_PHOTO_TILES for name in row]
+    assert set(names) == {meal["menu_name"] for meal in STARTER_MENUS}
+    thumbs = set()
+    for name in names:
+        html = recommendation_picture(name)
+        src, = Images(html).sources
+        assert "ภาพประกอบ" in html and name in html and src.startswith("data:image/webp;base64,")
+        raw = base64.b64decode(src.split(",", 1)[1], validate=True)
+        with Image.open(io.BytesIO(raw)) as image:
+            image.load()
+            assert image.width >= 120 and image.height >= 90
+        thumbs.add(raw)
+    assert len(thumbs) == 12
+
+
+def test_owner_photo_takes_priority_with_catalog_and_unknown_fallbacks():
+    name = "ข้าวไก่ย่าง"
+    out = io.BytesIO()
+    Image.new("RGB", (10, 10), "red").save(out, "JPEG")
+    valid = base64.b64encode(out.getvalue()).decode("ascii")
+    src, = Images(recommendation_picture(name, saved_jpeg=valid)).sources
+    assert src == "data:image/jpeg;base64," + valid
+    assert "ภาพประกอบ" in recommendation_picture(name, saved_jpeg="invalid")
+    assert "ยังไม่มีรูป" in recommendation_picture("Unknown", demo_filename="../../secrets.toml")
+    assert "ภาพจากสมุดสาธิต" in recommendation_picture("Apple", demo_filename="apple.png")
+
+
+def test_recommendation_photos_are_not_resolved_until_displayed():
+    from public_storage import PersonalStore
+    app_file = Path(__file__).resolve().parents[1] / "app.py"
+    with patch.object(PersonalStore, "recommendation_photos", side_effect=AssertionError("private lookup")):
+        app = AppTest.from_file(str(app_file)).run()
+        assert not app.exception
+        app.toggle(key="next_meal_demo-user").set_value(True).run()
+        assert not app.exception
+        cards = next(el.proto.body for el in app.get("html") if "สามเมนูสำหรับมื้อถัดไป" in el.proto.body)
+        assert len(Images(cards).sources) == 3

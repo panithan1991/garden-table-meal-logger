@@ -15,9 +15,10 @@ import streamlit as st
 from PIL import Image
 
 import garden
-from diary import example_meals, show_meals
+from diary import example_meals, recommendation_picture, show_meals
 from meal_insights import show_behavior, show_favorites, show_week
 from meal_store import StorageError, top_menus
+from next_meal import recommend_meals
 from nutrition import NutritionReferenceError, analyze, estimate, prepare_image, sample_result
 from public_storage import MonthlyQuota, MonthlyQuotaExceeded
 
@@ -37,6 +38,8 @@ class JournalAccount:
     weekly_rows: Callable | None = None
     favorite_menus: Callable | None = None
     behavior_rows: Callable | None = None
+    recommendation_rows: Callable | None = None
+    recommendation_photos: Callable | None = None
 
 
 def escape_markdown(value):
@@ -330,6 +333,16 @@ def daily_dashboard(demo, user_id, account, goals, chosen):
         rows = st.session_state.live_days[cache_key]
     totals = {k: sum(float(row[k]) for row in rows) for k, *_ in NUTRIENTS}
     garden.summary(totals, goals)
+    if chosen == today and (demo or account.recommendation_rows):
+        if st.toggle("แนะนำมื้อถัดไป", key=f"next_meal_{user_id}"):
+            if demo:
+                # Illustrative dashboard meals are not the visitor's saved history.
+                saved = [row for row in st.session_state.demo_meals.values() if row["user_id"] == user_id]
+                thumbnails = {row["id"]: row["thumbnail"] for row in saved if row.get("id") and row.get("thumbnail")}
+                show_next_meals(saved, goals, today, demo_thumbnails=thumbnails)
+            else:
+                show_next_meals(account.recommendation_rows(today), goals, today,
+                                fetch_photos=account.recommendation_photos)
     if demo or account.behavior_rows:
         with st.container(key="meal_behavior_layout"):
             meals, behavior = st.columns([1, 1.05], gap="medium")
@@ -341,6 +354,46 @@ def daily_dashboard(demo, user_id, account, goals, chosen):
                 show_behavior(fetch, today, key=f"behavior_{user_id}")
     else:
         meal_list(demo, user_id, account, rows, chosen, today, preview)
+
+
+def show_next_meals(history, goals, today, *, fetch_photos=None, demo_thumbnails=None):
+    try:
+        options = recommend_meals(history, goals, today)
+    except StorageError:
+        st.warning("ยังอ่านประวัติของคุณไม่ได้ จึงแสดงไอเดียจากเมนูเริ่มต้นให้ก่อน")
+        st.button("ลองอ่านประวัติอีกครั้ง", key="retry_next_meals")
+        options = recommend_meals([], goals, today)
+    else:
+        if all(item["source"] == "starter" for item in options):
+            st.caption("เริ่มจาก 3 ไอเดียนี้ เมื่อคุณบันทึกมื้ออาหารแล้ว ระบบจะเลือกจากเมนูที่เคยกินก่อน")
+    photo_ids = {item["menu_name"]: item["photo_meal_ids"] for item in options if item.get("photo_meal_ids")}
+    photos = {}
+    if fetch_photos and photo_ids:
+        try:
+            photos = fetch_photos(photo_ids)
+        except StorageError:
+            st.caption("โหลดรูปจากบันทึกไม่ได้ในขณะนี้")
+    cards = []
+    for item in options:
+        starter = item["source"] == "starter"
+        badge = "ไอเดียให้ลอง" if starter else "เคยบันทึก"
+        css = "next-meal-source is-starter" if starter else "next-meal-source"
+        calories = item["total_calories"]
+        serving = escape(item["portion"])
+        if calories is not None:
+            serving += f" · ประมาณ {calories:,.0f} kcal"
+        name = item["menu_name"]
+        demo_filename = None
+        if demo_thumbnails:
+            demo_filename = next((demo_thumbnails[mid] for mid in photo_ids.get(name, ()) if mid in demo_thumbnails), None)
+        picture = recommendation_picture(name, saved_jpeg=photos.get(name), demo_filename=demo_filename)
+        cards.append(
+            f'<article class="next-meal-option">{picture}<span class="{css}">{badge}</span>'
+            f'<h4>{escape(item["menu_name"])}</h4><p class="next-meal-portion">{serving}</p>'
+            f'<p class="next-meal-reason">{escape(item["reason"])}</p></article>'
+        )
+    st.html('<div class="next-meal-grid" role="region" aria-label="สามเมนูสำหรับมื้อถัดไป" lang="th">'
+            + "".join(cards) + "</div>")
 
 
 def meal_list(demo, user_id, account, rows, chosen, today, preview):
