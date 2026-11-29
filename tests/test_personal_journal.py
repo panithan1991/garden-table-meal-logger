@@ -70,6 +70,8 @@ def test_insights_require_current_owner_before_read():
             store.weekly_rows(date(2026, 1, 2))
         with pytest.raises(StorageError):
             store.favorite_menus()
+        with pytest.raises(StorageError):
+            list(store.behavior_rows(None, date(2026, 1, 2)))
         request.assert_not_called()
 
 
@@ -92,6 +94,28 @@ def test_weekly_summary_read_scopes_dates_and_paginates_without_photos():
         assert params["and"] == "(meal_date.gte.2025-12-27,meal_date.lte.2026-01-02)"
         assert params["order"] == "id.asc"
         assert params["select"] == "id,meal_date,total_calories,protein_g,carbs_g,fat_g"
+
+
+@pytest.mark.parametrize(("start", "filters"), [
+    (date(2025, 12, 4), {"and": "(meal_date.gte.2025-12-04,meal_date.lte.2026-01-02)"}),
+    (None, {"meal_date": "lte.2026-01-02"}),
+])
+def test_behavior_rows_return_all_owner_pages_with_only_selected_macros(start, filters):
+    current = member()
+    store = PersonalStore({"supabase_url": "https://example.invalid", "publishable_key": "public"}, current)
+    meal = {"meal_date": "2026-01-02", "protein_g": 4, "carbs_g": 9, "fat_g": 3}
+    pages = [[{**meal, "id": "a"}], [{**meal, "id": "b"}], []]
+    with patch("public_storage.verified_user", return_value=(current.user_id, current.email)), \
+         patch("public_storage._request", side_effect=pages) as request:
+        assert list(store.behavior_rows(start, date(2026, 1, 2))) == [meal, meal]
+    for call, cursor in zip(request.call_args_list, (None, "gt.a", "gt.b"), strict=True):
+        assert call.args[0] == "GET"
+        assert call.args[2]["Authorization"] == "Bearer " + current.access
+        assert call.kwargs["params"] == {
+            "user_id": "eq." + current.user_id, "order": "id.asc", "limit": 500,
+            "select": "id,meal_date,protein_g,carbs_g,fat_g", **filters,
+            **({"id": cursor} if cursor else {}),
+        }
 
 
 @pytest.mark.parametrize("variant", ["กระเพา", "กระเพรา"])
@@ -191,6 +215,7 @@ def test_live_upload_shows_shared_quota_and_disables_sending_when_spent():
          patch("google_auth.google_entry", side_effect=lambda settings, code: current if code else None), \
          patch("accounts.active_session", return_value=current), \
          patch("public_storage.PersonalStore.read", return_value=[]), \
+         patch("public_storage.PersonalStore.behavior_rows", return_value=[]), \
          patch("public_storage.PersonalStore.monthly_quota", return_value=MonthlyQuota(333, 333)) as quota, \
          patch("public_storage.PersonalStore.reserve", return_value=MonthlyQuota(333, 333)) as reserve, \
          patch("journal_ui.analyze", return_value=sample_result()) as analyze:
@@ -235,6 +260,7 @@ def test_live_photo_source_uses_the_shared_analysis_flow(source, widget):
          patch("google_auth.google_entry", side_effect=lambda settings, code: current if code else None), \
          patch("accounts.active_session", return_value=current), \
          patch("public_storage.PersonalStore.read", return_value=[]), \
+         patch("public_storage.PersonalStore.behavior_rows", return_value=[]), \
          patch("public_storage.PersonalStore.monthly_quota", return_value=MonthlyQuota(333, 2)), \
          patch("public_storage.PersonalStore.reserve", return_value=MonthlyQuota(333, 3)) as reserve, \
          patch(f"journal_ui.st.{widget}", return_value=None) as choose, \
@@ -288,6 +314,7 @@ def test_public_login_demo_and_logout_clear_private_outputs():
     with patch("accounts.public_settings", return_value={"auth_ready": True, "live_enabled": False}), \
          patch("google_auth.google_entry", side_effect=lambda settings, code: current if code else None) as google, \
          patch("accounts.active_session", return_value=current), patch("accounts.sign_out") as signout, \
+         patch("public_storage.PersonalStore.behavior_rows", return_value=[]) as history, \
          patch("public_storage.PersonalStore.read", return_value=[]) as read:
         a = AppTest.from_file(str(ROOT / "app.py")).run()
         assert not a.exception
@@ -295,10 +322,12 @@ def test_public_login_demo_and_logout_clear_private_outputs():
         button(a, "เปิดสมุดมื้ออาหารส่วนตัว").click().run()
         assert not a.exception and google.called
         read.assert_not_called()
+        history.assert_not_called()
         a.query_params["code"] = "one-time-test-code"
         a.run()
         assert not a.exception and a.session_state["member"].user_id == current.user_id
         assert read.called
+        assert history.called
         a.session_state["draft_" + current.user_id] = {"private": True}
         button(a, "ออกจากระบบ / Sign out").click().run()
         assert not a.exception and "member" not in a.session_state
@@ -324,6 +353,7 @@ def test_display_name_can_be_set_after_login_and_edited():
     with patch("accounts.public_settings", return_value={"auth_ready": True, "live_enabled": False}), \
          patch("accounts._auth", side_effect=account_api), \
          patch("google_auth.google_entry", side_effect=lambda settings, code: current if code else None), \
+         patch("public_storage.PersonalStore.behavior_rows", return_value=[]), \
          patch("public_storage.PersonalStore.read", return_value=[]):
         app = AppTest.from_file(str(ROOT / "app.py")).run()
         assert not app.text_input
@@ -423,6 +453,7 @@ def test_browser_sign_in_survives_new_session_and_sign_out_clears_all_tabs():
          patch("browser_session.remember_browser", return_value="browser-proof") as remember, \
          patch("browser_session.restore_browser", return_value=current) as restore, \
          patch("browser_session.forget_browser") as forget, \
+         patch("public_storage.PersonalStore.behavior_rows", return_value=[]), \
          patch("public_storage.PersonalStore.read", return_value=[]):
         first = AppTest.from_file(str(ROOT / "app.py")).run()
         first.query_params["code"] = "one-time-test-code"
@@ -550,10 +581,12 @@ def test_photo_is_saved_with_meal_details():
 
 def test_legacy_meal_offers_photo_attachment_on_dashboard():
     current = member()
+    saved = banana(current.user_id)
     with patch("accounts.public_settings", return_value={"auth_ready": True, "live_enabled": False}), \
          patch("google_auth.google_entry", side_effect=lambda settings, code: current if code else None), \
          patch("accounts.active_session", return_value=current), \
-         patch("public_storage.PersonalStore.read", return_value=[banana(current.user_id)]):
+         patch("public_storage.PersonalStore.behavior_rows", return_value=[saved]), \
+         patch("public_storage.PersonalStore.read", return_value=[saved]):
         app = AppTest.from_file(str(ROOT / "app.py")).run()
         button(app, "เปิดสมุดมื้ออาหารส่วนตัว").click().run()
         app.query_params["code"] = "one-time-test-code"
@@ -572,6 +605,7 @@ def test_saved_meal_photo_appears_in_dashboard():
     with patch("accounts.public_settings", return_value={"auth_ready": True, "live_enabled": False}), \
          patch("google_auth.google_entry", side_effect=lambda settings, code: current if code else None), \
          patch("accounts.active_session", return_value=current), \
+         patch("public_storage.PersonalStore.behavior_rows", return_value=[saved_meal]), \
          patch("public_storage.PersonalStore.read", return_value=[saved_meal]):
         app = AppTest.from_file(str(ROOT / "app.py")).run()
         button(app, "เปิดสมุดมื้ออาหารส่วนตัว").click().run()

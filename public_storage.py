@@ -110,6 +110,15 @@ class PersonalStore:
     def favorite_menus(self):
         return top_menus(self._analytics_rows(("menu_name",)))
 
+    def behavior_rows(self, start_day: date | None, end_day: date):
+        """Stream saved macros through the end date; no lower bound for all time."""
+        end = end_day.isoformat()
+        if start_day is None:
+            filters = {"meal_date": f"lte.{end}"}
+        else:
+            filters = {"and": f"(meal_date.gte.{start_day.isoformat()},meal_date.lte.{end})"}
+        return self._analytics_rows(("meal_date", "protein_g", "carbs_g", "fat_g"), filters)
+
     def add_photo(self, meal_id, photo):
         return attach_photo(meal_id, self._require_owner(), photo, self._connections, DATABASE)
 

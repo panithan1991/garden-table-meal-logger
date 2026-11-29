@@ -126,6 +126,17 @@
 
 /* An expandable meal keeps the owner's original photo, description and USDA links together. */
 .gt-meals-heading {margin:.5rem 0 .12rem;}
+.st-key-meal_behavior_layout {container: meal-dashboard / inline-size;}
+@media (min-width:761px) {
+  .st-key-meal_behavior_layout .gj-thumb {width:clamp(80px,9vw,144px);}
+  .st-key-meal_behavior_layout .gt-meal summary {gap:clamp(8px,1vw,16px); padding:clamp(12px,1.2vw,20px);}
+  .st-key-meal_behavior_layout .gt-meal-title strong {font-size:clamp(1rem,1.3vw,1.4rem);}
+  .st-key-meal_behavior_layout .gt-meal-kcal {font-size:clamp(.95rem,1.15vw,1.25rem);}
+}
+@container meal-dashboard (max-width:48rem) {
+  [data-testid="stHorizontalBlock"]:has(.gt-meals-heading) {flex-direction:column;}
+  [data-testid="stHorizontalBlock"]:has(.gt-meals-heading) > [data-testid="stColumn"] {width:100%; flex:1 1 auto;}
+}
 .gt-meals {display:grid; gap:12px;}
 .gt-meal {overflow:hidden;}
 .gt-meal summary {display:flex; align-items:center; gap:clamp(12px,1.9vw,30px); padding:clamp(12px,1.6vw,24px);

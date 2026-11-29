@@ -1,11 +1,13 @@
-"""Two diary views built from the signed-in member's saved meal summaries."""
+"""Diary insights built from the current member's recorded meals."""
 
 from datetime import timedelta
+from decimal import Decimal
 from html import escape
 
 import streamlit as st
 
-from garden import MONTHS
+from garden import MACROS, MONTHS
+from meal_store import StorageError
 
 
 _STYLES = """
@@ -121,3 +123,133 @@ def show_favorites(ranked):
                      f'<span class="gt-count">{int(count):,} ครั้ง</span></li>')
     st.html(_STYLES + '<div class="gt-insights" lang="th"><ol aria-label="อันดับเมนูที่บันทึกบ่อย">'
             + "".join(items) + "</ol></div>")
+
+
+_PERIOD_DAYS = {"7 วัน": 7, "30 วัน": 30, "ทั้งหมด": None}
+_KCAL_PER_GRAM = {"protein_g": 4, "carbs_g": 4, "fat_g": 9}
+_BEHAVIOR_STYLE = """
+<style>
+.st-key-behavior_card {background:white;border:1px solid var(--gt-line);border-radius:20px;
+  padding:clamp(15px,2vw,26px);color:var(--gt-ink);}
+.st-key-behavior_filters {flex-wrap:wrap;align-items:center;gap:.5rem 1rem;}
+.st-key-behavior_filters [role="radiogroup"] {display:flex;gap:.3rem;flex-wrap:wrap;}
+.st-key-behavior_filters [role="radiogroup"] label {position:relative;margin:0;
+  padding:.35rem .85rem;border:1px solid var(--gt-line);border-radius:.55rem;
+  min-height:2.35rem;background:white;color:var(--gt-ink);cursor:pointer;}
+.st-key-behavior_filters [role="radiogroup"] label > div:first-child {position:absolute;
+  width:1px;height:1px;overflow:hidden;clip-path:inset(50%);}
+.st-key-behavior_filters [role="radiogroup"] label:has(input:checked) {
+  color:white;background:var(--gt-action);border-color:var(--gt-action);}
+.st-key-behavior_filters [role="radiogroup"] label p {font-size:.92rem;color:inherit;margin:0;}
+.st-key-behavior_filters [role="radiogroup"] label:has(input:checked) :is([data-testid="stMarkdownContainer"],p) {
+  color:#fff;}
+.st-key-behavior_filters [role="radiogroup"] label:focus-within {outline:2px solid #067e9c;outline-offset:2px;}
+.gt-coverage {font-size:.85rem;color:var(--gt-muted);text-align:end;}
+.gt-behavior table {width:100%;border-collapse:collapse;color:var(--gt-ink);}
+.gt-behavior caption {caption-side:top;text-align:left;padding:.15rem 0 .3rem;color:var(--gt-muted);
+  font-size:.94rem;font-weight:600;}
+.gt-behavior th,.gt-behavior td {padding:.55rem .1rem;border:0;text-align:left;}
+.gt-behavior tr+tr {border-top:1px solid var(--gt-line);}
+.gt-behavior td {text-align:right;font-variant-numeric:tabular-nums;}
+.gt-behavior td span,.gt-macro-mix small {color:var(--gt-muted);font-size:.86rem;}
+.gt-macro-mix {display:flex;align-items:center;gap:.8rem;margin-top:.6rem;padding:.8rem;
+  background:#eaf4f4;border-radius:12px;line-height:1.55;}
+.gt-macro-mix i {display:block;flex:0 0 2.5rem;height:2.5rem;border-radius:50%;
+  background:conic-gradient(#00746d 0 var(--carbs),#56ada7 var(--carbs) var(--carbs-fat),
+  #a4d7d1 var(--carbs-fat) 100%);}
+.gt-macro-mix strong,.gt-macro-mix small {display:block;}
+</style>
+"""
+
+
+def summarize_macros(rows, start_day, end_day):
+    """Sum all meals before averaging over distinct logged calendar dates."""
+    first = start_day.isoformat() if start_day else ""
+    last = end_day.isoformat()
+    logged = set()
+    grams = dict.fromkeys(_KCAL_PER_GRAM, Decimal(0))
+    for row in rows:
+        day = str(row["meal_date"])
+        if first <= day <= last:
+            logged.add(day)
+            for key in grams:
+                grams[key] += Decimal(str(row[key]))
+    if not logged:
+        return 0, {}, {}
+    averages = {key: total / len(logged) for key, total in grams.items()}
+    kcal = {key: total * _KCAL_PER_GRAM[key] for key, total in grams.items()}
+    energy = sum(kcal.values())
+    shares = {key: value * 100 / energy for key, value in kcal.items()} if energy else {}
+    return len(logged), averages, shares
+
+
+def _percentage_labels(shares):
+    """Keep the displayed split at 100% without breaking exact nutrient ties."""
+    rounded = {key: round(share) for key, share in shares.items()}
+    if sum(rounded.values()) == 100:
+        return {key: str(value) for key, value in rounded.items()}
+    if len(set(shares.values())) == 1:
+        return dict.fromkeys(shares, "33⅓")
+    tenths = {key: round(share * 10) for key, share in shares.items()}
+    remainder = 1000 - sum(tenths.values())
+    if remainder:
+        # Adjust the most under-/over-represented untied nutrient by one tenth.
+        values = list(shares.values())
+        singles = [key for key, share in shares.items() if values.count(share) == 1]
+        adjust = max(singles, key=lambda key: remainder * (shares[key] * 10 - tenths[key]))
+        tenths[adjust] += remainder
+    return {key: f"{value / 10:g}" for key, value in tenths.items()}
+
+
+def _energy_mix(shares):
+    if not shares:
+        return '<div class="gt-macro-mix">พลังงานจากสารอาหารทั้งสามเป็นศูนย์ในช่วงนี้</div>'
+    names = dict(MACROS)
+    highest = max(shares.values())
+    leaders = [key for key, share in shares.items() if share == highest]
+    labels = _percentage_labels(shares)
+    lead = names[leaders[0]]
+    percent = labels[leaders[0]]
+    if len(leaders) > 1:
+        tied = "และ".join(names[key] for key in leaders)
+        headline = f'{tied}ให้พลังงานสูงสุดเท่ากัน ({percent}% ต่อชนิด)'
+    elif highest > 50:
+        headline = f'พลังงานส่วนใหญ่มาจาก{lead} {percent}%'
+    else:
+        headline = f'{lead}ให้พลังงานสูงสุด {percent}%'
+    order = ("carbs_g", "fat_g", "protein_g")
+    detail = " · ".join(f'{names[key]} {labels[key]}%' for key in order)
+    carbs = shares["carbs_g"]
+    return (f'<div class="gt-macro-mix"><i aria-hidden="true" style="--carbs:{carbs:.4f}%;'
+            f'--carbs-fat:{carbs + shares["fat_g"]:.4f}%"></i><div>'
+            f'<strong>{headline}</strong><small>{detail}</small></div></div>')
+
+
+def show_behavior(fetch_rows, end_day, key):
+    """Render the historical panel; fetch only the period chosen by this user."""
+    st.html(_BEHAVIOR_STYLE + '<h2 class="gt-meals-heading" lang="th">พฤติกรรมการกิน</h2>')
+    with st.container(key="behavior_card"):
+        with st.container(horizontal=True, key="behavior_filters", vertical_alignment="center"):
+            period = st.radio("ช่วงเวลาสำหรับค่าเฉลี่ยสารอาหาร", list(_PERIOD_DAYS),
+                              horizontal=True, key=key, label_visibility="collapsed", width="content")
+            coverage = st.empty()
+        days = _PERIOD_DAYS[period]
+        start_day = end_day - timedelta(days=days - 1) if days else None
+        try:
+            recorded, averages, shares = summarize_macros(fetch_rows(start_day, end_day), start_day, end_day)
+        except StorageError:
+            st.error("โหลดข้อมูลพฤติกรรมการกินไม่ได้ กรุณาลองอีกครั้ง")
+            st.button("ลองโหลดใหม่", key=f"{key}_retry")
+            return
+        observed = f"มีบันทึก {recorded} จาก {days} วัน" if days else f"มีบันทึกทั้งหมด {recorded} วัน"
+        coverage.html(f'<div class="gt-coverage" lang="th">{observed}</div>')
+        if not recorded:
+            st.info("ยังไม่มีมื้ออาหารที่บันทึกในช่วงนี้")
+            return
+        lines = []
+        for field, label in MACROS:
+            amount = f"{averages[field]:,.1f}".rstrip("0").rstrip(".")
+            lines.append(f'<tr><th scope="row">{label}</th><td><b>{amount}</b> '
+                         f'<span>กรัม / วัน</span></td></tr>')
+        st.html('<div class="gt-behavior" lang="th"><table><caption>ค่าเฉลี่ยต่อวันที่มีการบันทึก'
+                '</caption><tbody>' + "".join(lines) + '</tbody></table>' + _energy_mix(shares) + '</div>')

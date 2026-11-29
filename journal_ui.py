@@ -16,7 +16,7 @@ from PIL import Image
 
 import garden
 from diary import example_meals, show_meals
-from meal_insights import show_favorites, show_week
+from meal_insights import show_behavior, show_favorites, show_week
 from meal_store import StorageError, top_menus
 from nutrition import NutritionReferenceError, analyze, estimate, prepare_image, sample_result
 from public_storage import MonthlyQuota, MonthlyQuotaExceeded
@@ -36,6 +36,7 @@ class JournalAccount:
     logout: Callable[[], None] | None = None
     weekly_rows: Callable | None = None
     favorite_menus: Callable | None = None
+    behavior_rows: Callable | None = None
 
 
 def escape_markdown(value):
@@ -300,15 +301,19 @@ def open_record(user_id):
     st.session_state.journal_page = "record"
 
 
+def demo_history(user_id, today):
+    rows = [row for row in st.session_state.demo_meals.values() if row["user_id"] == user_id]
+    return rows or [{**row, "meal_date": today.isoformat()} for row in example_meals()]
+
+
 def daily_dashboard(demo, user_id, account, goals, chosen):
     day = chosen.isoformat()
+    today = today_bangkok()
     preview = False
     if demo:
-        rows = [r for r in st.session_state.demo_meals.values()
-                if r["user_id"] == user_id and r["meal_date"] == day]
-        preview = chosen == today_bangkok() and not st.session_state.demo_meals
-        if preview:
-            rows = example_meals()
+        history = demo_history(user_id, today)
+        rows = [row for row in history if row["meal_date"] == day]
+        preview = chosen == today and not st.session_state.demo_meals
     else:
         cache_key = (user_id, day)
         if st.session_state.get("reload_day") == cache_key or (account.settings.get("auth_ready") and cache_key not in st.session_state.live_days):
@@ -325,7 +330,21 @@ def daily_dashboard(demo, user_id, account, goals, chosen):
         rows = st.session_state.live_days[cache_key]
     totals = {k: sum(float(row[k]) for row in rows) for k, *_ in NUTRIENTS}
     garden.summary(totals, goals)
-    garden.meal_heading(chosen, today_bangkok())
+    if demo or account.behavior_rows:
+        with st.container(key="meal_behavior_layout"):
+            meals, behavior = st.columns([1, 1.05], gap="medium")
+            with meals:
+                meal_list(demo, user_id, account, rows, chosen, today, preview)
+            with behavior:
+                # The date picker selects the diary page; rolling averages end today.
+                fetch = (lambda start, end: history) if demo else account.behavior_rows
+                show_behavior(fetch, today, key=f"behavior_{user_id}")
+    else:
+        meal_list(demo, user_id, account, rows, chosen, today, preview)
+
+
+def meal_list(demo, user_id, account, rows, chosen, today, preview):
+    garden.meal_heading(chosen, today)
     if rows:
         show_meals(rows, demo=demo)
         missing_photos = [row for row in rows if not row.get("photo_jpeg")]
@@ -339,8 +358,7 @@ def daily_dashboard(demo, user_id, account, goals, chosen):
                     try:
                         photo = meal_photo(prepare_image(upload.getvalue()))
                         account.add_photo(selected["id"], photo)
-                        st.session_state.live_days.pop(cache_key, None)
-                        st.session_state.reload_day = cache_key
+                        st.session_state.reload_day = (user_id, chosen.isoformat())
                         st.rerun()
                     except (StorageError, ValueError, OSError) as error:
                         st.error(str(error) if isinstance(error, StorageError) else "เปิดรูปอาหารไม่ได้ กรุณาเลือกรูปใหม่")
@@ -373,9 +391,8 @@ def open_mobile_page(user_id):
 def insights_page(demo, user_id, account, page):
     end_day = today_bangkok()
     if demo:
-        rows = [r for r in st.session_state.demo_meals.values() if r["user_id"] == user_id]
-        if not rows:
-            rows = [{**row, "meal_date": end_day.isoformat()} for row in example_meals()]
+        rows = demo_history(user_id, end_day)
+        if not st.session_state.demo_meals:
             st.caption("แสดงมื้อตัวอย่างของวันนี้ เมื่อบันทึกมื้อแรกจะใช้ข้อมูลจากสมุดสาธิตของคุณ")
     try:
         if page == "week":
