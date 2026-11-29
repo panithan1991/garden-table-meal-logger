@@ -4,11 +4,29 @@ from html.parser import HTMLParser
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
 from PIL import Image
 from streamlit.testing.v1 import AppTest
 
 from diary import MENU_PHOTO_TILES, recommendation_picture
 from next_meal import STARTER_MENUS
+from nutrition import ImageInputError, prepare_image
+
+
+def test_phone_photo_over_pixel_limit_has_actionable_error_even_if_file_is_small():
+    photo = io.BytesIO()
+    with Image.new("L", (6000, 4000)) as camera_image:
+        camera_image.save(photo, "JPEG")
+    assert len(photo.getvalue()) < 8 * 1024**2
+    with pytest.raises(ImageInputError, match="20 ล้านพิกเซล"):
+        prepare_image(photo.getvalue())
+
+
+def test_bad_photo_and_oversize_file_give_different_feedback():
+    with pytest.raises(ImageInputError, match="เปิดรูปนี้ไม่ได้"):
+        prepare_image(b"")
+    with pytest.raises(ImageInputError, match="8 MB"):
+        prepare_image(bytes(8 * 1024**2 + 1))
 
 
 class Images(HTMLParser):

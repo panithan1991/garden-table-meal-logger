@@ -55,7 +55,13 @@ export default function ({parentElement, data, setTriggerValue}) {
     return;
   }
   button.hidden = false;
+  let activePopup = null;
   button.onclick = async () => {
+    if (button.disabled) return;
+    if (activePopup && !activePopup.closed) {
+      activePopup.focus();
+      return;
+    }
     button.disabled = true;
     let signInWindow = null;
     try {
@@ -79,7 +85,9 @@ export default function ({parentElement, data, setTriggerValue}) {
       next.searchParams.set("prompt", "select_account");
       if (signInWindow) {
         signInWindow.location.replace(next.href);
-        announce("กรุณาดำเนินการเข้าสู่ระบบในแท็บใหม่");
+        activePopup = signInWindow;
+        button.disabled = false;
+        announce("กรุณาเข้าสู่ระบบในแท็บใหม่ หากปิดแท็บไปแล้ว กดปุ่มเข้าสู่ระบบอีกครั้งได้");
       } else {
         location.assign(next.href);
       }

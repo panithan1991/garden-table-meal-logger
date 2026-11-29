@@ -7,7 +7,7 @@ const { default: mount } = await import("data:text/javascript;base64," + source.
 const project = "https://supabase.example.invalid";
 const origin = "https://garden.example.invalid";
 
-function setup({ua = "Chrome", embedded = false, storageDenied = false,
+function setup({ua = "Chrome", embedded = false, openPopup = () => null, storageDenied = false,
                 clipboardDenied = false, callback = false, storedProof = null} = {}) {
   const elements = new Map([
     ["[data-google-login]", {}], ["[role=status]", {dataset: {}}],
@@ -39,7 +39,7 @@ function setup({ua = "Chrome", embedded = false, storageDenied = false,
     assign: value => { destination = value; },
   };
   globalThis.window = {
-    self: {}, top: {}, open() { opened++; return null; },
+    self: {}, top: {}, open() { opened++; return openPopup(); },
   };
   if (!embedded) window.top = window.self;
   const element = key => elements.get(key);
@@ -93,6 +93,32 @@ test("a normal browser starts top-level Google OAuth without a popup", async () 
   assert.match(authorize.searchParams.get("code_challenge"), /^[A-Za-z0-9_-]{43}$/);
   assert.equal(view.opened(), 0);
   assert.equal(view.store.size, 1);
+});
+
+test("cloud sign-in reuses an open Google tab and retries after the visitor closes it", async () => {
+  const popups = [];
+  const view = setup({embedded: true, openPopup() {
+    const popup = {closed: false, focused: false, focus() { this.focused = true; },
+      location: {replace(url) { this.href = url; }}};
+    popups.push(popup);
+    return popup;
+  }});
+  await Promise.all([view.button.onclick(), view.button.onclick()]);
+  assert.equal(popups.length, 1);
+  assert.equal(view.button.disabled, false);
+  const proof = [...view.store.values()][0];
+  await view.button.onclick();
+  assert.equal(popups.length, 1);
+  assert.equal(popups[0].focused, true);
+  assert.equal([...view.store.values()][0], proof);
+
+  popups[0].closed = true;
+  await view.button.onclick();
+  assert.equal(popups.length, 2);
+  assert.notEqual([...view.store.values()][0], proof);
+  const challenge = popup => new URL(popup.location.href).searchParams.get("code_challenge");
+  assert.match(challenge(popups[1]), /^[A-Za-z0-9_-]{43}$/);
+  assert.notEqual(challenge(popups[1]), challenge(popups[0]));
 });
 
 test("the callback still consumes the proof just once and hides the sign-in help", () => {

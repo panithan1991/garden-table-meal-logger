@@ -19,7 +19,7 @@ from diary import example_meals, recommendation_picture, show_meals
 from meal_insights import show_behavior, show_favorites, show_week
 from meal_store import StorageError, top_menus
 from next_meal import recommend_meals
-from nutrition import NutritionReferenceError, analyze, estimate, prepare_image, sample_result
+from nutrition import ImageInputError, NutritionReferenceError, analyze, estimate, prepare_image, sample_result
 from public_storage import MonthlyQuota, MonthlyQuotaExceeded
 
 
@@ -62,6 +62,12 @@ def meal_photo(jpeg):
 def today_bangkok():
     return datetime.now(ZoneInfo("Asia/Bangkok")).date()
 
+
+def earliest_diary_day(selected):
+    # The old form allowed ten years before the earliest dashboard date (2000-01-01).
+    return min(date(1990, 1, 1), selected)
+
+
 MEAL_TYPES = ["มื้อเช้า", "มื้อกลางวัน", "มื้อเย็น", "ของว่าง"]
 NUTRIENTS = [
     ("total_calories", "พลังงาน", "kcal", 2000),
@@ -86,7 +92,7 @@ def selected_photo(demo, scope, state):
     else:
         upload = st.file_uploader(
             "อัปโหลดรูปอาหาร", type=["jpg", "jpeg", "png"],
-            help="เลือกรูป JPG หรือ PNG ขนาดไม่เกิน 8 MB", key=f"photo_{scope}",
+            help="เลือกรูป JPG หรือ PNG ขนาดไม่เกิน 8 MB และความละเอียดไม่เกิน 20 ล้านพิกเซล", key=f"photo_{scope}",
         )
     if st.button("ใช้ภาพแอปเปิลตัวอย่าง", key=f"sample_{scope}", disabled=not SAMPLE.is_file()):
         state["sample_selected"] = True
@@ -100,6 +106,9 @@ def selected_photo(demo, scope, state):
         return None
     try:
         jpeg = prepare_image(raw)
+    except ImageInputError as error:
+        st.error(str(error))
+        return None
     except (ValueError, OSError):
         st.error("เปิดภาพนี้ไม่ได้ กรุณาเลือกรูป JPG หรือ PNG ที่อ่านได้")
         return None
@@ -217,7 +226,9 @@ def record_meal(demo, user_id, state, account):
         meal_id = state["meal_id"]
         with st.form(f"review_{meal_id}"):
             meal_type = st.selectbox("ประเภทมื้อ", MEAL_TYPES, index=3)
-            meal_date = st.date_input("วันที่กิน", value=preferences(user_id)["day"], max_value=today_bangkok())
+            selected_day = preferences(user_id)["day"]
+            meal_date = st.date_input("วันที่กิน", value=selected_day,
+                                      min_value=earliest_diary_day(selected_day), max_value=today_bangkok())
             ingredients = []
             for index, ingredient in enumerate(analysis["ingredients"]):
                 grams = st.number_input(
@@ -228,6 +239,9 @@ def record_meal(demo, user_id, state, account):
             portion = st.slider("ปริมาณที่กินจากจานนี้ (%)", 1, 100, 100)
             submitted = st.form_submit_button("ยืนยันและบันทึกมื้อนี้", type="primary")
         if submitted:
+            if meal_date is None:
+                st.error("กรุณาเลือกวันที่กินก่อนบันทึก")
+                return
             # ใช้สัดส่วนที่กินจริงกับน้ำหนักของวัตถุดิบทั้งจาน
             scaled = [{**item, "grams": round(item["grams"] * portion / 100, 2)}
                       for item in ingredients if item["grams"] > 0]
@@ -406,7 +420,7 @@ def meal_list(demo, user_id, account, rows, chosen, today, preview):
                 selected = st.selectbox("เลือกมื้ออาหาร", missing_photos,
                                         format_func=lambda row: f"{row['meal_type']} · {row['menu_name']}")
                 upload = st.file_uploader("เลือกรูปอาหารของมื้อนี้", type=["jpg", "jpeg", "png"],
-                                          help="เลือกรูป JPG หรือ PNG ขนาดไม่เกิน 8 MB", key=f"existing_photo_{selected['id']}")
+                                          help="เลือกรูป JPG หรือ PNG ขนาดไม่เกิน 8 MB และความละเอียดไม่เกิน 20 ล้านพิกเซล", key=f"existing_photo_{selected['id']}")
                 if upload and st.button("บันทึกรูปมื้อนี้", key=f"save_photo_{selected['id']}"):
                     try:
                         photo = meal_photo(prepare_image(upload.getvalue()))
@@ -414,7 +428,7 @@ def meal_list(demo, user_id, account, rows, chosen, today, preview):
                         st.session_state.reload_day = (user_id, chosen.isoformat())
                         st.rerun()
                     except (StorageError, ValueError, OSError) as error:
-                        st.error(str(error) if isinstance(error, StorageError) else "เปิดรูปอาหารไม่ได้ กรุณาเลือกรูปใหม่")
+                        st.error(str(error) if isinstance(error, (StorageError, ImageInputError)) else "เปิดรูปอาหารไม่ได้ กรุณาเลือกรูปใหม่")
     else:
         st.info("ยังไม่มีมื้ออาหารในวันที่เลือก กด “บันทึกมื้ออาหาร” เพื่อเพิ่มมื้อแรก")
     if preview:
@@ -506,7 +520,7 @@ def overview_tools(user_id, demo):
     with st.container(key="controls"):
         calendar, add, _ = st.columns([1.3, 1.15, .8])
         with calendar.container(key="date_pop"), st.popover(garden.thai_date(chosen), icon=":material/calendar_today:", width="stretch"):
-            st.date_input("เลือกวันที่", value=chosen, max_value=today_bangkok(), min_value=date(2000, 1, 1),
+            st.date_input("เลือกวันที่", value=chosen, max_value=today_bangkok(), min_value=earliest_diary_day(chosen),
                           format="DD/MM/YYYY", key=f"day_{user_id}", on_change=select_day, args=(user_id,))
             if not demo:
                 if st.button("อ่านข้อมูลจากฐานข้อมูล", key="live_refresh", icon=":material/refresh:"):

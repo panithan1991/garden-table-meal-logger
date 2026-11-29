@@ -21,18 +21,33 @@ class NutritionReferenceError(ValueError):
     """A nutrition reference could not be retrieved or matched."""
 
 
+class ImageInputError(ValueError):
+    """A photo validation message that can be shown directly in the journal."""
+
+
 # จัดภาพให้มีขนาดและรูปแบบเดียวกันก่อนส่งไป Make
 def prepare_image(raw):
-    if not raw or len(raw) > 8 * 1024**2:
-        raise ValueError("Image exceeds 8 MB.")
-    with Image.open(io.BytesIO(raw)) as original:
-        if original.format not in {"JPEG", "PNG"} or original.width * original.height > 20_000_000:
-            raise ValueError("Choose a JPEG or PNG under 20 megapixels.")
-        image = ImageOps.exif_transpose(original).convert("RGB")
-        image.thumbnail((960, 960))
-        output = io.BytesIO()
-        image.save(output, format="JPEG", quality=82, optimize=True)
-        return output.getvalue()
+    unreadable_message = "เปิดรูปนี้ไม่ได้ กรุณาเลือกไฟล์ JPG หรือ PNG ที่เปิดดูได้ในเครื่อง"
+    if not raw:
+        raise ImageInputError(unreadable_message)
+    if len(raw) > 8 * 1024**2:
+        raise ImageInputError("รูปมีขนาดเกิน 8 MB กรุณาลดขนาดไฟล์แล้วเลือกอีกครั้ง")
+    resolution_message = "รูปมีความละเอียดเกิน 20 ล้านพิกเซล กรุณาย่อความกว้างและความสูงของรูปแล้วเลือกอีกครั้ง"
+    try:
+        with Image.open(io.BytesIO(raw)) as original:
+            if original.format not in {"JPEG", "PNG"}:
+                raise ImageInputError("กรุณาแปลงรูปเป็น JPG หรือ PNG แล้วเลือกไฟล์ที่แปลงแล้ว")
+            if original.width * original.height > 20_000_000:
+                raise ImageInputError(resolution_message)
+            image = ImageOps.exif_transpose(original).convert("RGB")
+            image.thumbnail((960, 960))
+            output = io.BytesIO()
+            image.save(output, format="JPEG", quality=82, optimize=True)
+            return output.getvalue()
+    except Image.DecompressionBombError:
+        raise ImageInputError(resolution_message) from None
+    except (OSError, SyntaxError):
+        raise ImageInputError(unreadable_message) from None
 
 
 def sample_result():

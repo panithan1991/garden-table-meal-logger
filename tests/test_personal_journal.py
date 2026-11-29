@@ -571,6 +571,43 @@ def test_demo_apple_portion_and_save():
     assert len(amounts) == 1 and amounts[0]["total_calories"] == 26.0
 
 
+def test_missing_meal_date_keeps_form_available_to_save_once():
+    app = AppTest.from_file(str(ROOT / "app.py")).run()
+    button(app, "บันทึกมื้ออาหาร").click().run()
+    button(app, "ใช้ภาพแอปเปิลตัวอย่าง").click().run()
+    button(app, "ดูผลตัวอย่าง").click().run()
+    day = app.date_input[0].value - timedelta(days=1)
+    app.date_input[0].set_value(None)
+    with patch("journal_ui.estimate") as estimate_meal:
+        button(app, "ยืนยันและบันทึกมื้อนี้").click().run()
+        estimate_meal.assert_not_called()
+    assert not app.exception and not app.session_state["demo_meals"]
+    assert any(error.value == "กรุณาเลือกวันที่กินก่อนบันทึก" for error in app.error)
+    app.date_input[0].set_value(day)
+    button(app, "ยืนยันและบันทึกมื้อนี้").click().run()
+    assert not app.exception
+    assert [meal["meal_date"] for meal in app.session_state["demo_meals"].values()] == [day.isoformat()]
+
+
+@pytest.mark.parametrize("selected", [date(2000, 2, 1), date(1999, 12, 31), date(1989, 12, 31)])
+def test_review_and_overview_support_the_same_date_range(selected):
+    app = AppTest.from_file(str(ROOT / "app.py")).run()
+    prefs = app.session_state["journal_prefs_demo-user"]
+    prefs["day"] = selected
+    app.session_state["journal_prefs_demo-user"] = prefs
+    button(app, "บันทึกมื้ออาหาร").click().run()
+    button(app, "ใช้ภาพแอปเปิลตัวอย่าง").click().run()
+    button(app, "ดูผลตัวอย่าง").click().run()
+    picker = app.date_input[0]
+    earliest = min(date(1990, 1, 1), selected).strftime("%Y/%m/%d")
+    assert picker.value == selected and picker.proto.min == earliest
+    button(app, "ยืนยันและบันทึกมื้อนี้").click().run()
+    button(app, "ดูสรุปของวันที่บันทึก").click().run()
+    assert not app.exception
+    picker = app.date_input(key="day_demo-user")
+    assert picker.value == selected and picker.proto.min == earliest
+
+
 def test_browser_handoff_link_opens_login_without_changing_oauth_callback():
     with patch("accounts.public_settings", return_value={"auth_ready": True}), \
          patch("google_auth.google_entry", return_value=None) as google:

@@ -87,7 +87,7 @@
 [data-testid="stSidebar"] .st-key-signout {margin-top:clamp(1rem,15vh,12rem);}
 [data-testid="stSidebar"] [data-testid="stSidebarCollapseButton"] button {color:#ecffff;}
 .st-key-mobile_head {display:none;}
-@media (min-width:761px) {
+@media (min-width:768px) {
   [data-testid="stSidebar"][aria-expanded="true"] {
     width:clamp(232px,20.6vw,306px) !important; min-width:clamp(232px,20.6vw,306px) !important; max-width:306px;
   }
@@ -163,7 +163,7 @@
 /* An expandable meal keeps the owner's original photo, description and USDA links together. */
 .gt-meals-heading {margin:.5rem 0 .12rem;}
 .st-key-meal_behavior_layout {container: meal-dashboard / inline-size;}
-@media (min-width:761px) {
+@media (min-width:768px) {
   .st-key-meal_behavior_layout .gj-thumb {width:clamp(80px,9vw,144px);}
   .st-key-meal_behavior_layout .gt-meal summary {gap:clamp(8px,1vw,16px); padding:clamp(12px,1.2vw,20px);}
   .st-key-meal_behavior_layout .gt-meal-title strong {font-size:clamp(1rem,1.3vw,1.4rem);}
@@ -193,12 +193,13 @@
 .gt-detail th {background:#eff7f6; color:var(--gt-ink);}
 .gt-detail a {color:#006860; text-underline-offset:.15em;}
 
-@media (min-width:761px) and (max-width:1080px) {
+@media (min-width:768px) and (max-width:1080px) {
   .gt-nutrition {grid-template-columns:minmax(155px,32%) minmax(0,1fr); padding:18px; gap:14px;}
   .gt-macro {grid-template-columns:1fr auto auto; gap:7px; padding:10px 0;}
   .gt-track {grid-column:1/-1; grid-row:2;} .gt-value {grid-column:2; grid-row:1;} .gt-percent {grid-column:3; grid-row:1;}
 }
-@media (max-width:760px) {
+/* Below 768px Streamlit overlays its sidebar on the page. Use the in-page menu here. */
+@media (width < 768px) {
   [data-testid="stMainBlockContainer"] {padding:55px 16px 24px;}
   [data-testid="stSidebar"],[data-testid="stExpandSidebarButton"],[data-testid="stSidebarCollapsedControl"],[data-testid="stSidebarOverlay"],[data-testid="stSidebarBackdrop"] {display:none;}
   .st-key-mobile_head {display:flex; padding-bottom:8px; border-bottom:1px solid #c7dadf;}
