@@ -1,4 +1,4 @@
-"""Garden Table branding and nutrition views shared by the public app and local lab."""
+"""Meal Logger branding and nutrition views shared by the public app and local lab."""
 
 from base64 import b64encode
 from functools import lru_cache
@@ -7,6 +7,7 @@ from pathlib import Path
 import streamlit as st
 
 
+APP_NAME = "Meal Logger"
 ASSETS = Path(__file__).resolve().parent / "assets"
 MONTHS = ("ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.",
           "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค.")
@@ -34,7 +35,7 @@ def thai_date(day):
 
 def brand():
     leaves = _data_url("meal-leaves.webp", "image/webp")
-    st.html(f'<div class="gt-brand"><img src="{leaves}" alt=""><span lang="en">Garden Table</span></div>')
+    st.html(f'<div class="gt-brand"><img src="{leaves}" alt=""><span lang="en">{APP_NAME}</span></div>')
 
 
 def profile_initial(name):

@@ -148,5 +148,5 @@ class PersonalStore:
         except PyMongoError:
             raise StorageError("ตรวจโควตารายเดือนไม่ได้ กรุณาลองอีกครั้ง") from None
         if reserved is None:
-            raise MonthlyQuotaExceeded("โควตาวิเคราะห์รูปรายเดือนของ Garden Table หมดแล้ว")
+            raise MonthlyQuotaExceeded("โควตาวิเคราะห์รูปรายเดือนหมดแล้ว")
         return MonthlyQuota(limit=self.monthly_limit, used=reserved["total"])

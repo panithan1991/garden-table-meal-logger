@@ -1,4 +1,4 @@
-"""Garden Table: an offline demo and a separate, authenticated personal journal."""
+"""Meal Logger: an offline demo and a separate, authenticated personal journal."""
 from functools import partial
 from secrets import token_hex
 
@@ -173,7 +173,7 @@ def sync_browser(settings, callback):
 
 
 def main():
-    st.set_page_config(page_title="AI Meal Logger · Garden Table", page_icon=ROOT / "assets" / "meal-leaves.webp",
+    st.set_page_config(page_title=garden.APP_NAME, page_icon=ROOT / "assets" / "meal-leaves.webp",
                        layout="wide", initial_sidebar_state="expanded")
     settings = public_settings()
     callback = any(k in st.query_params for k in ("code", "error", "error_code"))

@@ -1,4 +1,4 @@
-"""Garden Table meal journal and its offline demonstration."""
+"""Meal Logger meal journal and its offline demonstration."""
 import base64
 import hashlib
 import io
@@ -118,7 +118,7 @@ def show_monthly_quota(panel, quota):
         f"ใช้ไป **{quota.used:,} จาก {quota.limit:,} ครั้ง** · เหลือ **{quota.remaining:,} ครั้ง**"
     )
     if quota.remaining == 0:
-        panel.warning(summary + "\n\nโควตาวิเคราะห์รูปรายเดือนของ Garden Table หมดแล้ว "
+        panel.warning(summary + f"\n\nโควตาวิเคราะห์รูปรายเดือนของ {garden.APP_NAME} หมดแล้ว "
                       "คุณยังบันทึกมื้อที่วิเคราะห์แล้วและเปิดประวัติมื้ออาหารได้")
     else:
         panel.info(summary)

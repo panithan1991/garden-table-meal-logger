@@ -18,7 +18,7 @@ _BRIDGE = component(
             <p>ถ้าเปิดจาก Messenger หรือแอปแชต ให้แตะเมนู ⋯ แล้วเลือก
             <strong>เปิดในเบราว์เซอร์</strong> หรือนำลิงก์ด้านล่างไปวางใน Chrome หรือ Safari โดยตรง</p>
             <div class="browser-link">
-                <input type="text" data-browser-url aria-label="ลิงก์เข้าสู่ระบบ Garden Table" readonly>
+                <input type="text" data-browser-url aria-label="ลิงก์เข้าสู่ระบบ Meal Logger" readonly>
                 <button type="button" data-copy-link>คัดลอกลิงก์</button>
             </div>
             <small data-copy-status aria-live="polite"></small>

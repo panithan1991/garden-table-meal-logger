@@ -51,7 +51,7 @@ export default function ({parentElement, data, setTriggerValue}) {
   // Google Sign-In ต้องเริ่มจากเบราว์เซอร์ที่ Google รองรับ
   if (/FBAN|FBAV|FB_IAB|Messenger|Instagram|MSTeams|TeamsMobile|;\s*wv[);]/i.test(navigator.userAgent)) {
     button.hidden = true;
-    showBrowserHelp("เปิด Garden Table ใน Chrome หรือ Safari เพื่อเข้าสู่ระบบด้วย Google");
+    showBrowserHelp("เปิด Meal Logger ใน Chrome หรือ Safari เพื่อเข้าสู่ระบบด้วย Google");
     return;
   }
   button.hidden = false;
