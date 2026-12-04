@@ -48,12 +48,11 @@ def _request(settings, member, action, payload=None, *, timeout=16):
         raise LinePreferencesError("ติดต่อระบบแจ้งเตือน LINE ไม่ได้ กรุณาลองอีกครั้งครับ") from None
 
 
-def shared_quota(settings, member):
-    """Read service quotas without requesting a journal or sending LINE."""
-    empty = (None, None)
+def read_make_balance(settings, member):
+    """Read the most recently checked Make balance."""
     if not settings.get("supabase_url") or not settings.get("publishable_key"):
-        return empty
-    key = f"service_quota_{member.user_id}"
+        return None
+    key = f"make_balance_{member.user_id}"
     now = monotonic()
     cached = st.session_state.get(key)
     if cached is not None and now < cached[0]:
@@ -61,16 +60,12 @@ def shared_quota(settings, member):
     try:
         payload = _request(settings, member, "quota", timeout=8)
     except LinePreferencesError:
-        # A temporary outage must not discard the known, lower photo allocation.
-        result = (cached[1][0], None) if cached is not None else empty
-        st.session_state[key] = (now + 30, result)
-        return result
-    line = payload.get("line")
-    if not isinstance(line, dict) or not all(type(line.get(k)) is int and line[k] >= 0 for k in ("limit", "used", "remaining")):
-        line = None
-    result = (MakeSnapshot.from_payload(payload.get("make")), line)
-    st.session_state[key] = (now + 120, result)
-    return result
+        balance = cached[1] if cached is not None else None
+        st.session_state[key] = (now + 30, balance)
+        return balance
+    balance = MakeSnapshot.from_payload(payload.get("make"))
+    st.session_state[key] = (now + 120, balance)
+    return balance
 
 
 def line_page_available(settings, member):
@@ -118,6 +113,8 @@ def _line_login_url(settings, member, state):
 def show_line_preferences(settings, member, save_sample=None):
     st.title("รับสรุปทาง LINE")
     st.write("ส่งยอดโภชนาการของวันนี้เข้าแชตส่วนตัวของคุณ")
+    st.caption("สรุปพร้อมคำแนะนำ AI ใช้ Make ประมาณ 3 เครดิตต่อครั้ง (ทดสอบได้ 3.02 เครดิต) "
+               "สรุปที่ไม่ได้เรียก AI ใช้ 0 เครดิต Make")
     key = f"line_preferences_{member.user_id}"
     state = st.session_state.setdefault(key, {})
     controls, preview = st.columns([3, 2], gap="large")

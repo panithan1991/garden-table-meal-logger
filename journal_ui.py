@@ -20,8 +20,7 @@ from meal_insights import show_behavior, show_favorites, show_week
 from meal_store import StorageError, top_menus
 from next_meal import recommend_meals
 from nutrition import ImageInputError, NutritionReferenceError, analyze, estimate, prepare_image, sample_result
-from public_storage import MonthlyQuota, MonthlyQuotaExceeded
-from quota_budget import LINE_AI_RESERVE, MAKE_FREE_CREDITS
+from quota_budget import MAKE_FREE_CREDITS
 
 
 @dataclass(repr=False)
@@ -30,9 +29,7 @@ class JournalAccount:
     settings: dict
     save: Callable
     read: Callable
-    reserve: Callable
     add_photo: Callable | None = None
-    monthly_quota: Callable[[], MonthlyQuota] | None = None
     display_name: str = ""
     edit_profile: Callable[[str], None] | None = None
     logout: Callable[[], None] | None = None
@@ -42,7 +39,7 @@ class JournalAccount:
     recommendation_rows: Callable | None = None
     recommendation_photos: Callable | None = None
     line_page: Callable[[], None] | None = None
-    quota_info: Callable | None = None
+    make_balance: Callable | None = None
 
 
 def escape_markdown(value):
@@ -128,18 +125,6 @@ def selected_photo(demo, scope, state):
     return jpeg
 
 
-def show_monthly_quota(panel, quota):
-    summary = (
-        f"**โควตาวิเคราะห์รูปฟรีเดือนนี้ของทั้งแอป** · "
-        f"ใช้ไป **{quota.used:,} จาก {quota.limit:,} ครั้ง** · เหลือ **{quota.remaining:,} ครั้ง**"
-    )
-    if quota.remaining == 0:
-        panel.warning(summary + f"\n\nโควตาวิเคราะห์รูปรายเดือนของ {garden.APP_NAME} หมดแล้ว "
-                      "คุณยังบันทึกมื้อที่วิเคราะห์แล้วและเปิดประวัติมื้ออาหารได้")
-    else:
-        panel.info(summary)
-
-
 def record_meal(demo, user_id, state, account):
     scope = f"{user_id}_{state.setdefault('generation', 0)}"
     st.subheader("บันทึกมื้ออาหาร")
@@ -164,38 +149,17 @@ def record_meal(demo, user_id, state, account):
         jpeg = selected_photo(demo, scope, state)
     with right:
         st.markdown("#### ตรวจรูปอาหาร")
-        quota_panel = None
-        quota = None
         if not demo:
             st.caption("เมื่อกดวิเคราะห์ รูปที่ลดขนาดแล้วจะถูกส่งไปยัง Make และผู้ให้บริการ Vision AI และรูปย่อจะเก็บในประวัติมื้อส่วนตัว")
-            if account.settings.get("live_enabled") and account.monthly_quota is not None:
-                quota_panel = st.empty()
-                st.caption(
-                    f"โควตารูปใช้ร่วมกันทุกบัญชีและเริ่มใหม่วันที่ 1 ของเดือน (เวลาไทย) "
-                    f"เผื่องบ Make ไว้ {LINE_AI_RESERVE:,} เครดิตสำหรับ AI สรุปทาง LINE"
-                )
-                make, line_quota = account.quota_info() if account.quota_info else (None, None)
+            if account.settings.get("live_enabled") and account.make_balance:
+                make = account.make_balance()
                 if make and make.checked_on <= today_bangkok() < make.resets_on:
-                    st.markdown(
-                        f"**Make Free** · เหลือ **{make.credits:,.2f} / {MAKE_FREE_CREDITS:,} เครดิต** "
-                        f"ตามยอดที่ตรวจเมื่อ {make.checked_on:%d/%m/%Y}"
+                    st.info(
+                        f"**Make Free เหลือ {make.credits:,.2f} จาก {MAKE_FREE_CREDITS:,} เครดิต** "
+                        f"· ตรวจเมื่อ {make.checked_on:%d/%m/%Y}"
                     )
                 else:
-                    st.caption("เครดิต Make Free คงเหลือดูได้ในหน้า Organization ของ Make")
-                if line_quota:
-                    st.markdown(
-                        f"**LINE OA ฟรี** · เหลือ **{line_quota['remaining']:,} / {line_quota['limit']:,} ข้อความ** ในเดือนนี้"
-                    )
-                elif account.quota_info:
-                    st.caption("LINE OA · ยังตรวจยอดข้อความคงเหลือไม่ได้")
-                try:
-                    quota = account.monthly_quota()
-                except StorageError as error:
-                    quota_panel.warning(str(error))
-                else:
-                    show_monthly_quota(quota_panel, quota)
-                if quota is None or quota.remaining == 0:
-                    st.button("ตรวจโควตาอีกครั้ง", key=f"quota_refresh_{scope}")
+                    st.caption("ดูเครดิตฟรีคงเหลือได้ในหน้า Organization ของ Make")
         if jpeg is None:
             st.info("เลือกรูปก่อน เพื่อดูรายการอาหารและปรับปริมาณที่กิน")
             return
@@ -218,24 +182,15 @@ def record_meal(demo, user_id, state, account):
                     key=consent_key,
                     help="ใช้รูปที่มีแต่อาหาร งดส่งใบหน้า ชื่อ หรือข้อมูลสุขภาพส่วนตัว ผู้ให้บริการ Gemini Free อาจตรวจรูปและใช้ปรับปรุงบริการ",
                 )
-            has_quota = quota_panel is None or (quota is not None and quota.remaining > 0)
-            if st.button(label, key=f"analyze_{scope}", type="primary", disabled=not (consent and has_quota)):
+            if st.button(label, key=f"analyze_{scope}", type="primary", disabled=not consent):
                 try:
                     with st.spinner("กำลังอ่านรายการอาหารจากรูป…"):
                         if demo:
                             state["analysis"] = sample_result()
                         else:
-                            reserved = account.reserve()
-                            if quota_panel is not None:
-                                show_monthly_quota(quota_panel, reserved)
                             state["analysis"] = analyze(jpeg, account.settings)
-                except MonthlyQuotaExceeded:
-                    # อ่านยอดล่าสุดเมื่อผู้ใช้อื่นส่งรูปตัดหน้า
-                    st.rerun()
-                except StorageError as error:
-                    st.error(str(error))
                 except Exception:
-                    st.error("ยังไม่ได้ผลวิเคราะห์ กรุณาตรวจการเชื่อมต่อ Make และประวัติการทำงานก่อนลองอีกครั้ง")
+                    st.error("ยังไม่ได้ผลวิเคราะห์ กรุณาตรวจการเชื่อมต่อและเครดิตคงเหลือใน Make ก่อนลองอีกครั้ง")
             if "analysis" not in state:
                 return
         analysis = state["analysis"]

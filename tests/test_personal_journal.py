@@ -11,7 +11,6 @@ from uuid import uuid4
 
 import pytest
 from PIL import Image
-from pymongo import ReturnDocument
 from streamlit.testing.v1 import AppTest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -21,7 +20,7 @@ from accounts import DISPLAY_NAME_KEY, Session, SessionEnded, active_session, pu
 import browser_session as remembered
 from meal_store import StorageError, attach_photo, save_record, top_menus
 from nutrition import estimate, prepare_image, sample_result
-from public_storage import MonthlyQuota, MonthlyQuotaExceeded, PersonalStore, atlas_client
+from public_storage import PersonalStore, atlas_client
 from quota_budget import MakeSnapshot
 
 
@@ -136,7 +135,7 @@ def test_empty_photo_lookup_skips_databases_and_bounds_number_of_dishes():
 
 
 def test_next_meal_dashboard_uses_only_saved_demo_meals_and_never_analyzes():
-    with patch("nutrition.analyze") as analyze, patch.object(PersonalStore, "reserve") as reserve:
+    with patch("journal_ui.analyze") as analyze:
         app = AppTest.from_file(str(ROOT / "app.py")).run()
         app.toggle(key="next_meal_demo-user").set_value(True).run()
         def cards():
@@ -153,7 +152,6 @@ def test_next_meal_dashboard_uses_only_saved_demo_meals_and_never_analyzes():
         assert "Test &lt;dish&gt;" in html and "Other private dish" not in html
         assert html.count(">ไอเดียให้ลอง<") == 2 and html.count(">เคยบันทึก<") == 1
         analyze.assert_not_called()
-        reserve.assert_not_called()
 
 
 def test_weekly_summary_read_scopes_dates_and_paginates_without_photos():
@@ -239,95 +237,38 @@ def test_settings_do_not_accept_privileged_key(monkeypatch):
             atlas_client(uri)
 
 
-def test_monthly_analysis_limit_can_be_configured(monkeypatch):
-    monkeypatch.delenv("MEAL_ANALYSIS_MONTHLY_LIMIT", raising=False)
-    with patch("accounts.st.secrets", {"meal": {}}):
-        assert public_settings()["analysis_monthly_limit"] == 280
-        monkeypatch.setenv("MEAL_ANALYSIS_MONTHLY_LIMIT", "125")
-        assert public_settings()["analysis_monthly_limit"] == 125
-    with patch("accounts.st.secrets", {"meal": {"analysis_monthly_limit": 100}}):
-        assert public_settings()["analysis_monthly_limit"] == 100
-    with patch("accounts.st.secrets", {"meal": {"analysis_monthly_limit": -5}}):
-        assert public_settings()["analysis_monthly_limit"] == 280
-
-
-def test_monthly_reservation_blocks_when_shared_limit_is_exhausted():
-    old = member()
-    ctx = MagicMock()
-    ctx.__enter__.return_value = ctx
-    quota = ctx.__getitem__.return_value.vision_usage
-    quota.find_one_and_update.return_value = None
-    snapshot = MakeSnapshot.from_payload({
-        "checked_on": "2027-01-06", "resets_on": "2027-01-18", "credits": 400, "photos_at_check": 5,
-    })
-    with patch("public_storage.verified_user", return_value=(old.user_id, old.email)), \
-         patch("public_storage.atlas_client", return_value=ctx), \
-         patch("public_storage._quota_month", return_value="2027-01"):
-        with pytest.raises(MonthlyQuotaExceeded, match="รายเดือน"):
-            PersonalStore({"live_enabled": True, "atlas_uri": ""}, old, quota_info=lambda: (snapshot, None)).reserve()
-    quota.find_one_and_update.assert_called_once_with(
-        {"_id": "2027-01", "total": {"$lt": 85}},
-        {"$inc": {"total": 1}},
-        projection={"_id": 0, "total": 1},
-        return_document=ReturnDocument.AFTER,
-    )
-
-
-def test_monthly_quota_reads_old_total_and_allows_multiple_same_day_requests():
+def test_live_upload_shows_only_dated_make_balance_and_uses_provider_limit():
     current = member()
-    client = MagicMock()
-    client.__enter__.return_value = client
-    counter = client.__getitem__.return_value.vision_usage
-    counter.find_one.side_effect = [{"total": 97, "members": {"19": {current.user_id: 2}}}, None]
-    counter.find_one_and_update.side_effect = [{"total": 98}, {"total": 99}, {"total": 100}]
-    store = PersonalStore({"live_enabled": True, "atlas_uri": "", "analysis_monthly_limit": 100}, current)
-    with patch("public_storage.verified_user", return_value=(current.user_id, current.email)), \
-         patch("public_storage.atlas_client", return_value=client), \
-         patch("public_storage._quota_month", side_effect=["2026-11"] * 4 + ["2026-12"]):
-        assert store.monthly_quota() == MonthlyQuota(100, 97)
-        assert [store.reserve().remaining for _ in range(3)] == [2, 1, 0]
-        assert store.monthly_quota() == MonthlyQuota(100, 0)
-    for reservation in counter.find_one_and_update.call_args_list:
-        assert reservation.args == ({"_id": "2026-11", "total": {"$lt": 100}}, {"$inc": {"total": 1}})
-    assert counter.find_one.call_args.args == ({"_id": "2026-12"}, {"_id": 0, "total": 1})
-    assert MonthlyQuota(40, 45).remaining == 0
-
-
-def test_live_upload_shows_shared_quota_and_disables_sending_when_spent():
-    current = member()
+    balance = MakeSnapshot.from_payload({"checked_on": "2027-01-06", "resets_on": "2027-01-18", "credits": 400})
     with patch("accounts.public_settings", return_value={"auth_ready": True, "live_enabled": True}), \
          patch("google_auth.google_entry", side_effect=lambda settings, code: current if code else None), \
          patch("accounts.active_session", return_value=current), \
          patch("public_storage.PersonalStore.read", return_value=[]), \
          patch("public_storage.PersonalStore.behavior_rows", return_value=[]), \
-         patch("public_storage.PersonalStore.monthly_quota", return_value=MonthlyQuota(85, 85)) as quota, \
-         patch("public_storage.PersonalStore.reserve", return_value=MonthlyQuota(85, 85)) as reserve, \
-         patch("line_settings.shared_quota", return_value=(None, {"limit": 300, "used": 4, "remaining": 296})), \
+         patch("line_settings.read_make_balance", return_value=balance), \
+         patch("journal_ui.today_bangkok", return_value=date(2027, 1, 7)) as today, \
+         patch("public_storage.atlas_client") as atlas, \
          patch("journal_ui.analyze", return_value=sample_result()) as analyze:
         app = AppTest.from_file(str(ROOT / "app.py")).run()
         button(app, "เปิดสมุดมื้ออาหารส่วนตัว").click().run()
         app.query_params["code"] = "one-time-test-code"
         app.run()
         button(app, "บันทึกมื้ออาหาร").click().run()
-        assert any("85 จาก 85" in warning.value and "รายเดือน" in warning.value for warning in app.warning)
-        assert any("LINE OA ฟรี" in item.value and "296 / 300" in item.value for item in app.markdown)
+        status, = (item.value for item in app.info if "Make Free" in item.value)
+        assert "400.00 จาก 1,000 เครดิต" in status and "06/01/2027" in status
+        assert not any("LINE OA" in item.value or "โควตาวิเคราะห์รูป" in item.value for item in [*app.info, *app.markdown])
         button(app, "ใช้ภาพแอปเปิลตัวอย่าง").click().run()
-        for consent in app.checkbox:
-            consent.check()
-        app.run()
         assert button(app, "ส่งรูปให้ Make วิเคราะห์").proto.disabled
-        reserve.assert_not_called()
         analyze.assert_not_called()
 
-        quota.return_value = MonthlyQuota(85, 84)
-        button(app, "ตรวจโควตาอีกครั้ง").click().run()
-        assert any("84 จาก 85" in status.value and "เหลือ **1 ครั้ง" in status.value for status in app.info)
+        today.return_value = date(2027, 1, 18)
+        app.checkbox[0].check().run()
+        assert not any("Make Free" in item.value for item in app.info)
         assert not button(app, "ส่งรูปให้ Make วิเคราะห์").proto.disabled
         button(app, "ส่งรูปให้ Make วิเคราะห์").click().run()
         assert not app.exception
-        assert any("85 จาก 85" in warning.value for warning in app.warning)
         assert button(app, "ยืนยันและบันทึกมื้อนี้")
-        reserve.assert_called_once()
+        atlas.assert_not_called()
         analyze.assert_called_once()
 
 
@@ -347,8 +288,6 @@ def test_live_photo_source_uses_the_shared_analysis_flow(source, widget):
          patch("accounts.active_session", return_value=current), \
          patch("public_storage.PersonalStore.read", return_value=[]), \
          patch("public_storage.PersonalStore.behavior_rows", return_value=[]), \
-         patch("public_storage.PersonalStore.monthly_quota", return_value=MonthlyQuota(333, 2)), \
-         patch("public_storage.PersonalStore.reserve", return_value=MonthlyQuota(333, 3)) as reserve, \
          patch(f"journal_ui.st.{widget}", return_value=None) as choose, \
          patch("journal_ui.analyze", return_value=sample_result()) as analyze:
         app = AppTest.from_file(str(ROOT / "app.py")).run()
@@ -374,7 +313,6 @@ def test_live_photo_source_uses_the_shared_analysis_flow(source, widget):
         assert "ส่งรูปอาหาร" in consent.label and "Make และ Gemini" in consent.label
         assert "อายุ" not in consent.label and "18" not in consent.label
         assert button(app, "ส่งรูปให้ Make วิเคราะห์").proto.disabled
-        reserve.assert_not_called()
         analyze.assert_not_called()
         consent.check().run()
         assert not button(app, "ส่งรูปให้ Make วิเคราะห์").proto.disabled
@@ -386,12 +324,10 @@ def test_live_photo_source_uses_the_shared_analysis_flow(source, widget):
         app.run()
         assert len(app.checkbox) == 1 and not app.checkbox[0].value
         assert button(app, "ส่งรูปให้ Make วิเคราะห์").proto.disabled
-        reserve.assert_not_called()
         analyze.assert_not_called()
         app.checkbox[0].check().run()
         button(app, "ส่งรูปให้ Make วิเคราะห์").click().run()
         assert not app.exception
-        reserve.assert_called_once()
         analyze.assert_called_once_with(prepare_image(replacement.getvalue()), settings)
 
 

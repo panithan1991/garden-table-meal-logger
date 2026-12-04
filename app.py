@@ -13,7 +13,7 @@ from accounts import (
 )
 import browser_session as browser
 from google_auth import google_entry
-from line_settings import line_page_available, shared_quota, show_line_preferences
+from line_settings import line_page_available, read_make_balance, show_line_preferences
 from journal_ui import ROOT, SAMPLE, JournalAccount, meal_photo, show_journal, today_bangkok
 from nutrition import estimate, prepare_image, sample_result
 from public_storage import PersonalStore
@@ -141,15 +141,14 @@ def connect(page, settings):
         st.stop()
     st.session_state.member = current
     # ผูกการอ่านและบันทึกมื้อกับบัญชีที่ผ่านการยืนยัน
-    quota_info = partial(shared_quota, settings, current)
-    store = PersonalStore(settings, current, quota_info=quota_info)
-    return JournalAccount(current.user_id, settings, store.save, store.read, store.reserve, store.add_photo,
-                          monthly_quota=store.monthly_quota, display_name=current.display_name,
+    store = PersonalStore(settings, current)
+    return JournalAccount(current.user_id, settings, store.save, store.read, add_photo=store.add_photo,
+                          display_name=current.display_name,
                           edit_profile=partial(profile_form, settings, current), logout=logout,
                           weekly_rows=store.weekly_rows, favorite_menus=store.favorite_menus,
                           behavior_rows=store.behavior_rows, recommendation_rows=store.recommendation_rows,
                           recommendation_photos=store.recommendation_photos,
-                          quota_info=quota_info,
+                          make_balance=partial(read_make_balance, settings, current),
                           line_page=partial(show_line_preferences, settings, current, partial(save_line_sample, store))
                           if line_page_available(settings, current) else None)
 
