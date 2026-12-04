@@ -421,7 +421,9 @@ def account_menu(account, label, surface):
 
 
 def open_mobile_page(user_id):
-    destination = st.session_state.mobile_destination
+    destination = st.session_state.get("mobile_destination")
+    if destination is None:
+        return
     if destination == "record":
         open_record(user_id)
     else:

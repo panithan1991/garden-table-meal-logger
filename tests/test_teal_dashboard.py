@@ -17,6 +17,21 @@ from accounts import Session
 from journal_ui import meal_photo, today_bangkok
 
 
+def test_removed_mobile_navigation_widget_does_not_interrupt_current_page():
+    app = AppTest.from_string(
+        '''
+import streamlit as st
+from journal_ui import open_mobile_page
+
+st.session_state["journal_page"] = "week"
+open_mobile_page("demo")
+'''
+    ).run()
+
+    assert not app.exception
+    assert app.session_state["journal_page"] == "week"
+
+
 @pytest.mark.parametrize(("record_button", "logout_button"), [
     ("nav_add", "signout"),
     ("add_top", "mobile_signout"),
