@@ -69,7 +69,7 @@ def read_make_balance(settings, member):
 
 
 def line_page_available(settings, member):
-    """Show the LINE destination only after the server verifies the pilot."""
+    """Show the LINE destination after the server verifies access."""
     if not settings.get("supabase_url") or not settings.get("publishable_key"):
         return False
     key = f"line_access_{member.user_id}"
@@ -136,6 +136,8 @@ def show_line_preferences(settings, member, save_sample=None):
                 )
             else:
                 st.write("วันนี้ยังไม่มีมื้ออาหารที่บันทึก")
+                if save_sample is not None:
+                    st.caption("ลองบันทึกมื้อตัวอย่างเพื่อดูยอดก่อนส่งเข้า LINE")
             if save_sample is not None:
                 today = datetime.now(ZoneInfo("Asia/Bangkok")).date().isoformat()
                 saved_today = state.get("sample_saved_on") == today
@@ -185,7 +187,8 @@ def show_line_controls(settings, member, state):
                         state["status"] = fresh
                         st.rerun()
                 st.link_button("เชื่อม LINE ของฉัน", _line_login_url(settings, member, state), type="primary")
-                st.caption("ยืนยันในแท็บ LINE ที่เปิดขึ้น แล้วกลับมากดอนุญาตใน Meal Logger")
+                st.caption("ยืนยันบัญชีและเพิ่มเพื่อน Meal Logger ใน LINE แล้วกลับมากดอนุญาต หากยังไม่เห็นปุ่ม "
+                           "ให้กลับมาแท็บ Chrome เดิมแล้วกดตรวจสถานะและยอดวันนี้")
                 if st.button("สร้างลิงก์ยืนยันใหม่", type="tertiary"):
                     state["status"] = _request(settings, member, "status")
                     state.pop("login_link", None)
@@ -199,31 +202,32 @@ def show_line_controls(settings, member, state):
     if not active:
         return
 
-    hour = status.get("send_hour")
-    if hour not in DELIVERY_HOURS:
-        hour = 20
-    with st.container(border=True):
-        st.subheader("สรุปประจำวัน")
-        with st.form("line_daily_schedule"):
-            enabled = st.checkbox("เปิดรับสรุปทุกวัน", value=status.get("daily_enabled") is True)
-            selected_hour = st.selectbox(
-                "เวลาส่ง (เวลาไทย)", DELIVERY_HOURS, index=DELIVERY_HOURS.index(hour),
-                format_func=lambda value: f"{value:02d}:00 น.",
+    if status.get("can_schedule", True):
+        hour = status.get("send_hour")
+        if hour not in DELIVERY_HOURS:
+            hour = 20
+        with st.container(border=True):
+            st.subheader("สรุปประจำวัน")
+            with st.form("line_daily_schedule"):
+                enabled = st.checkbox("เปิดรับสรุปทุกวัน", value=status.get("daily_enabled") is True)
+                selected_hour = st.selectbox(
+                    "เวลาส่ง (เวลาไทย)", DELIVERY_HOURS, index=DELIVERY_HOURS.index(hour),
+                    format_func=lambda value: f"{value:02d}:00 น.",
+                )
+                if st.form_submit_button("บันทึกเวลา"):
+                    state["status"] = _request(settings, member, "preferences", {
+                        "daily_enabled": enabled, "send_hour": selected_hour,
+                    })
+                    state["notice"] = "บันทึกการตั้งค่าแล้ว"
+                    st.rerun()
+            st.caption(
+                f"ตั้งไว้วันละ 1 รอบ เวลา {hour:02d}:00 น."
+                if status.get("daily_enabled") else "ปิดรับสรุปประจำวันอยู่"
             )
-            if st.form_submit_button("บันทึกเวลา"):
-                state["status"] = _request(settings, member, "preferences", {
-                    "daily_enabled": enabled, "send_hour": selected_hour,
-                })
-                state["notice"] = "บันทึกการตั้งค่าแล้ว"
-                st.rerun()
-        st.caption(
-            f"ตั้งไว้วันละ 1 รอบ เวลา {hour:02d}:00 น."
-            if status.get("daily_enabled") else "ปิดรับสรุปประจำวันอยู่"
-        )
 
     with st.container(border=True):
         st.subheader("ส่งสรุปทันที")
-        st.caption("ส่งยอดที่บันทึกถึงตอนนี้ รอบประจำวันจะข้ามวันนี้เมื่อส่งสำเร็จ")
+        st.caption("ส่งยอดที่บันทึกถึงตอนนี้ วันละหนึ่งครั้งต่อสมุด")
         sent = status.get("sent_today") is True
         if st.button("ส่งแล้ววันนี้" if sent else "ส่งตอนนี้", type="primary",
                      icon=":material/send:", disabled=sent):

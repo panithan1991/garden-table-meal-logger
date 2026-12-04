@@ -154,7 +154,10 @@ def connect(page, settings):
 
 
 def finish_sign_in(settings, member):
+    return_to_line = st.session_state.get("line_return_after_sign_in", False)
     reset_view("เชื่อมต่อจริง", session=member)
+    if return_to_line:
+        st.session_state.journal_page = "line"
     if browser.enabled(settings):
         try:
             marker = browser.remember_browser(settings, member)
@@ -213,6 +216,7 @@ def main():
     if line_verification in {"ok", "failed"}:
         del st.query_params["line_verification"]
         st.session_state.journal_page = "line"
+        st.session_state.line_return_after_sign_in = line_verification == "ok"
         if (member := st.session_state.get("member")) is not None:
             st.session_state.pop(f"line_preferences_{member.user_id}", None)
             st.session_state.pop(f"line_access_{member.user_id}", None)

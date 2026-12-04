@@ -18,10 +18,44 @@ sys.path.insert(0, str(ROOT))
 
 from accounts import DISPLAY_NAME_KEY, Session, SessionEnded, active_session, public_settings, verified_user
 import browser_session as remembered
+import line_settings
 from meal_store import StorageError, attach_photo, save_record, top_menus
 from nutrition import estimate, prepare_image, sample_result
 from public_storage import PersonalStore, atlas_client
 from quota_budget import MakeSnapshot
+
+
+def test_new_line_user_can_consent_and_send_manually_without_daily_controls(monkeypatch):
+    calls = []
+    status = {"pending_name": "เพื่อนใหม่", "pending_version": "verified-version",
+              "can_schedule": False, "sent_today": False}
+
+    def request(settings, member, action, payload=None):
+        calls.append((member.user_id, action, payload))
+        if action == "accept":
+            assert payload == {"confirmed": True, "version": "verified-version"}
+            status.update(active_name="เพื่อนใหม่", pending_name=None)
+        if action == "send_now":
+            status["sent_today"] = True
+            return {"delivery": {"status": "processed"}, "preferences": status.copy()}
+        return status.copy()
+
+    def screen():
+        from types import SimpleNamespace
+        from line_settings import show_line_preferences
+
+        show_line_preferences({}, SimpleNamespace(user_id="new-owner"))
+
+    monkeypatch.setattr(line_settings, "_request", request)
+    app = AppTest.from_function(screen).run()
+    assert not any(item.label == "ส่งตอนนี้" for item in app.button)
+    button(app, "อนุญาตให้ส่งสรุปเข้า LINE ของฉัน").click().run()
+    assert not app.checkbox
+    button(app, "ส่งตอนนี้").click().run()
+    assert button(app, "ส่งแล้ววันนี้").proto.disabled
+    assert not app.exception
+    assert [action for _, action, _ in calls] == ["status", "accept", "send_now"]
+    assert all(owner == "new-owner" for owner, _, _ in calls)
 
 
 def member(owner=None):
