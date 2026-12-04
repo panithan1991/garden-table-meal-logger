@@ -2,6 +2,7 @@
 from time import monotonic
 from datetime import datetime
 from urllib.parse import urlsplit
+from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 import requests
@@ -168,6 +169,7 @@ def show_line_controls(settings, member, state):
             if st.button("ยกเลิกการเชื่อม"):
                 state["status"] = _request(settings, member, "stop", {})
                 state.pop("login_link", None)
+                state.pop("send_request_id", None)
                 st.rerun()
         elif pending and status.get("pending_version"):
             st.text(f"บัญชี LINE ที่ยืนยันแล้ว · {pending}")
@@ -227,21 +229,29 @@ def show_line_controls(settings, member, state):
 
     with st.container(border=True):
         st.subheader("ส่งสรุปทันที")
-        st.caption("ส่งยอดที่บันทึกถึงตอนนี้ วันละหนึ่งครั้งต่อสมุด")
-        sent = status.get("sent_today") is True
-        if st.button("ส่งแล้ววันนี้" if sent else "ส่งตอนนี้", type="primary",
-                     icon=":material/send:", disabled=sent):
-            result = _request(settings, member, "send_now", {})
+        st.caption("ส่งยอดล่าสุดได้หลายครั้งตามโควตาข้อความ LINE OA")
+        label = "ลองส่งคำขอเดิมอีกครั้ง" if state.get("send_request_id") else "ส่งตอนนี้"
+        if st.button(label, key="line_send_now", type="primary", icon=":material/send:"):
+            if "send_request_id" not in state:
+                state["send_request_id"] = str(uuid4())
+            with st.spinner("กำลังส่งสรุปเข้า LINE…"):
+                result = _request(settings, member, "send_now", {"request_id": state["send_request_id"]}, timeout=35)
             state["status"] = result["preferences"]
             delivery = result["delivery"]
-            if state["status"].get("sent_today"):
+            outcome = delivery["status"]
+            retry = outcome == "in_progress" or delivery.get("retry", 0) > 0
+            if not retry:
+                state.pop("send_request_id", None)
+            if delivery.get("accepted", 0) > 0 or outcome == "already_sent":
                 state["notice"] = "LINE รับคำขอส่งสรุปแล้ว เปิดแชต Meal Logger เพื่อตรวจข้อความได้ครับ"
-            elif delivery["status"] in ("line_quota_exhausted", "unverified_free_quota"):
+            elif outcome in ("line_quota_exhausted", "unverified_free_quota"):
                 state["warning"] = "โควตา LINE ไม่พอ หรือยังตรวจสอบโควตาฟรีไม่ได้"
-            elif delivery["status"] == "sending_disabled":
+            elif outcome == "sending_disabled":
                 state["warning"] = "ยังไม่ได้เปิดระบบส่งข้อความจริง"
+            elif retry:
+                state["warning"] = "LINE ยังไม่ยืนยันการส่ง รอสักครู่แล้วกดลองส่งคำขอเดิมอีกครั้งครับ"
             else:
-                state["warning"] = "LINE ยังไม่ยืนยันการส่ง ลองตรวจสถานะอีกครั้งก่อนกดส่งซ้ำครับ"
+                state["warning"] = "ส่งสรุปไม่สำเร็จ ลองตรวจการเชื่อม LINE แล้วกดส่งอีกครั้งครับ"
             st.rerun()
         if notice := state.pop("notice", None):
             st.success(notice)

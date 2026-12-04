@@ -27,17 +27,22 @@ from quota_budget import MakeSnapshot
 
 def test_new_line_user_can_consent_and_send_manually_without_daily_controls(monkeypatch):
     calls = []
+    send_count = 0
     status = {"pending_name": "เพื่อนใหม่", "pending_version": "verified-version",
               "can_schedule": False, "sent_today": False}
 
-    def request(settings, member, action, payload=None):
+    def request(settings, member, action, payload=None, **options):
+        nonlocal send_count
         calls.append((member.user_id, action, payload))
         if action == "accept":
             assert payload == {"confirmed": True, "version": "verified-version"}
             status.update(active_name="เพื่อนใหม่", pending_name=None)
         if action == "send_now":
+            send_count += 1
+            if send_count == 1:
+                return {"delivery": {"status": "processed", "retry": 1}, "preferences": status.copy()}
             status["sent_today"] = True
-            return {"delivery": {"status": "processed"}, "preferences": status.copy()}
+            return {"delivery": {"status": "processed", "accepted": 1}, "preferences": status.copy()}
         return status.copy()
 
     def screen():
@@ -52,10 +57,15 @@ def test_new_line_user_can_consent_and_send_manually_without_daily_controls(monk
     button(app, "อนุญาตให้ส่งสรุปเข้า LINE ของฉัน").click().run()
     assert not app.checkbox
     button(app, "ส่งตอนนี้").click().run()
-    assert button(app, "ส่งแล้ววันนี้").proto.disabled
+    button(app, "ลองส่งคำขอเดิมอีกครั้ง").click().run()
+    assert not button(app, "ส่งตอนนี้").proto.disabled
+    button(app, "ส่งตอนนี้").click().run()
+    assert not button(app, "ส่งตอนนี้").proto.disabled
     assert not app.exception
-    assert [action for _, action, _ in calls] == ["status", "accept", "send_now"]
+    assert [action for _, action, _ in calls] == ["status", "accept", "send_now", "send_now", "send_now"]
     assert all(owner == "new-owner" for owner, _, _ in calls)
+    first, retry, second = (payload["request_id"] for _, _, payload in calls[-3:])
+    assert first == retry and first != second
 
 
 def member(owner=None):
