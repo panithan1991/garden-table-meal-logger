@@ -81,7 +81,7 @@ def show_line_preferences(settings, member, save_sample=None):
             show_line_controls(settings, member, state)
         with preview, st.container(border=True):
             st.subheader("ตัวอย่างข้อความ")
-            st.caption("Gemini Agent · สรุปจากสมุดของคุณวันนี้")
+            st.caption("Meal Logger · สรุปจากสมุดของคุณวันนี้")
             totals = state["status"].get("today")
             if totals and totals.get("meal_count"):
                 st.write(f"บันทึกแล้ว {totals['meal_count']} มื้อ")
@@ -132,7 +132,7 @@ def show_line_controls(settings, member, state):
                 state.pop("url", None)
                 st.rerun()
         else:
-            st.caption("เชื่อม LINE และเพิ่มเพื่อน Gemini Agent เพื่อรับข้อความส่วนตัว")
+            st.caption("เชื่อม LINE และเพิ่มเพื่อน Meal Logger เพื่อรับข้อความส่วนตัว")
             login_ready = status.get("login_ready") is True
             if not login_ready:
                 st.caption("กำลังตั้งค่า LINE Login คุณบันทึกมื้อตัวอย่างก่อนได้")
@@ -184,7 +184,7 @@ def show_line_controls(settings, member, state):
             state["status"] = result["preferences"]
             delivery = result["delivery"]
             if state["status"].get("sent_today"):
-                state["notice"] = "LINE รับคำขอส่งสรุปแล้ว เปิดแชต Gemini Agent เพื่อตรวจข้อความได้ครับ"
+                state["notice"] = "LINE รับคำขอส่งสรุปแล้ว เปิดแชต Meal Logger เพื่อตรวจข้อความได้ครับ"
             elif delivery["status"] in ("line_quota_exhausted", "unverified_free_quota"):
                 state["warning"] = "โควตา LINE ไม่พอ หรือยังตรวจสอบโควตาฟรีไม่ได้"
             elif delivery["status"] == "sending_disabled":

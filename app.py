@@ -218,7 +218,7 @@ def main():
         if line_verification == "ok":
             st.info("ตรวจชื่อบัญชีในหน้า LINE แล้วกดอนุญาตเมื่อยืนยันว่าเป็นบัญชีของคุณครับ")
         else:
-            st.warning("เชื่อม LINE ยังไม่สำเร็จ ตรวจว่าเพิ่มเพื่อน Gemini Agent แล้วลองอีกครั้งครับ")
+            st.warning("เชื่อม LINE ยังไม่สำเร็จ ตรวจว่าเพิ่มเพื่อน Meal Logger แล้วลองอีกครั้งครับ")
     if notice := st.session_state.pop("account_notice", None):
         st.info(notice)
     show_journal(lambda page: connect(page, settings), public=True, on_mode_change=on_mode_change)
