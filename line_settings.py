@@ -15,6 +15,7 @@ class LinePreferencesError(Exception):
 
 
 DELIVERY_HOURS = (18, 19, 20, 21)
+LOGIN_LINK_LIFETIME = 9 * 60  # Supabase allows 10 minutes to complete the LINE login.
 
 
 def _request(settings, member, action, payload=None, *, timeout=16):
@@ -66,6 +67,26 @@ def line_page_available(settings, member):
         preferences = st.session_state.setdefault(f"line_preferences_{member.user_id}", {})
         preferences.setdefault("status", status)
     return available
+
+
+def _line_login_url(settings, member, state):
+    url, expires_at = state.get("login_link", ("", 0))
+    now = monotonic()
+    if url and now < expires_at:
+        return url
+
+    result = _request(settings, member, "start")
+    try:
+        url = urlsplit(result.get("url") or "")
+        if (url.scheme, url.netloc, url.path) != (
+            "https", "access.line.me", "/oauth2/v2.1/authorize"
+        ):
+            raise ValueError("Unexpected LINE Login URL")
+    except (AttributeError, ValueError):
+        raise LinePreferencesError("เปิดหน้าที่ LINE ใช้ยืนยันบัญชีไม่ได้ครับ") from None
+
+    state["login_link"] = (url.geturl(), now + LOGIN_LINK_LIFETIME)
+    return url.geturl()
 
 
 def show_line_preferences(settings, member, save_sample=None):
@@ -121,7 +142,7 @@ def show_line_controls(settings, member, state):
             st.text(f"เชื่อมแล้ว · {active}")
             if st.button("ยกเลิกการเชื่อม"):
                 state["status"] = _request(settings, member, "stop", {})
-                state.pop("url", None)
+                state.pop("login_link", None)
                 st.rerun()
         elif pending and status.get("pending_version"):
             st.text(f"บัญชี LINE ที่ยืนยันแล้ว · {pending}")
@@ -129,23 +150,26 @@ def show_line_controls(settings, member, state):
                 state["status"] = _request(settings, member, "accept", {
                     "confirmed": True, "version": status["pending_version"],
                 })
-                state.pop("url", None)
+                state.pop("login_link", None)
                 st.rerun()
         else:
             st.caption("เชื่อม LINE และเพิ่มเพื่อน Meal Logger เพื่อรับข้อความส่วนตัว")
-            login_ready = status.get("login_ready") is True
-            if not login_ready:
+            if status.get("login_ready") is True:
+                if state.get("login_link") and monotonic() >= state["login_link"][1]:
+                    # The user may already have finished OAuth in a different tab.
+                    fresh = _request(settings, member, "status")
+                    if fresh != status:
+                        state["status"] = fresh
+                        st.rerun()
+                st.link_button("เชื่อม LINE ของฉัน", _line_login_url(settings, member, state), type="primary")
+                st.caption("ยืนยันในแท็บ LINE ที่เปิดขึ้น แล้วกลับมากดอนุญาตใน Meal Logger")
+                if st.button("สร้างลิงก์ยืนยันใหม่", type="tertiary"):
+                    state["status"] = _request(settings, member, "status")
+                    state.pop("login_link", None)
+                    st.rerun()
+            else:
                 st.caption("กำลังตั้งค่า LINE Login คุณบันทึกมื้อตัวอย่างก่อนได้")
-            if st.button("เชื่อม LINE ของฉัน", type="primary", disabled=not login_ready):
-                result = _request(settings, member, "start")
-                url = urlsplit(result.get("url", ""))
-                if (url.scheme, url.netloc, url.path) != (
-                    "https", "access.line.me", "/oauth2/v2.1/authorize"
-                ):
-                    raise LinePreferencesError("เปิดหน้าที่ LINE ใช้ยืนยันบัญชีไม่ได้ครับ")
-                state["url"] = url.geturl()
-            if "url" in state:
-                st.link_button("เปิด LINE เพื่อยืนยันบัญชี", state["url"])
+                st.button("เชื่อม LINE ของฉัน", type="primary", disabled=True)
         if st.button("ตรวจสถานะและยอดวันนี้"):
             state["status"] = _request(settings, member, "status")
             st.rerun()
