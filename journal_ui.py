@@ -40,6 +40,7 @@ class JournalAccount:
     behavior_rows: Callable | None = None
     recommendation_rows: Callable | None = None
     recommendation_photos: Callable | None = None
+    line_page: Callable[[], None] | None = None
 
 
 def escape_markdown(value):
@@ -480,6 +481,8 @@ def navigation(account, user_id):
     destinations = {"daily": "ภาพรวม", "record": "บันทึกมื้ออาหาร"}
     if account is None or (account.weekly_rows and account.favorite_menus):
         destinations.update(week="ย้อนหลัง 7 วัน", favorites="เมนูโปรด")
+    if account and account.line_page:
+        destinations["line"] = "LINE"
     with st.sidebar:
         garden.brand()
         account_menu(account, label, "desktop")
@@ -487,7 +490,8 @@ def navigation(account, user_id):
                   type="primary" if page == "daily" else "tertiary", on_click=open_diary, args=(user_id,))
         st.button("บันทึกมื้ออาหาร", key="nav_add", icon=":material/restaurant:", width="stretch",
                   type="primary" if page == "record" else "tertiary", on_click=open_record, args=(user_id,))
-        for target, icon in (("week", ":material/bar_chart:"), ("favorites", ":material/favorite:")):
+        for target, icon in (("week", ":material/bar_chart:"), ("favorites", ":material/favorite:"),
+                             ("line", ":material/chat_bubble:")):
             if target in destinations:
                 st.button(destinations[target], key=f"nav_{target}", icon=icon, width="stretch",
                           type="primary" if page == target else "tertiary", on_click=st.session_state.update,
@@ -561,6 +565,8 @@ def show_journal(connect, *, public=False, on_mode_change=None):
             record_meal(demo, user_id, state, account)
         elif st.session_state.journal_page in ("week", "favorites") and (demo or (account.weekly_rows and account.favorite_menus)):
             insights_page(demo, user_id, account, st.session_state.journal_page)
+        elif st.session_state.journal_page == "line" and account and account.line_page:
+            account.line_page()
         else:
             chosen, goals = overview_tools(user_id, demo)
             daily_dashboard(demo, user_id, account, goals, chosen)

@@ -11,6 +11,7 @@ from accounts import (
 )
 import browser_session as browser
 from google_auth import google_entry
+from line_settings import show_line_preferences
 from journal_ui import ROOT, JournalAccount, show_journal, today_bangkok
 from public_storage import PersonalStore
 
@@ -129,7 +130,9 @@ def connect(page, settings):
                           edit_profile=partial(profile_form, settings, current), logout=logout,
                           weekly_rows=store.weekly_rows, favorite_menus=store.favorite_menus,
                           behavior_rows=store.behavior_rows, recommendation_rows=store.recommendation_rows,
-                          recommendation_photos=store.recommendation_photos)
+                          recommendation_photos=store.recommendation_photos,
+                          line_page=partial(show_line_preferences, settings, current)
+                          if settings.get("line_notifications_enabled") else None)
 
 
 def finish_sign_in(settings, member):
@@ -179,7 +182,8 @@ def main():
                        layout="wide", initial_sidebar_state="expanded")
     settings = public_settings()
     callback = any(k in st.query_params for k in ("code", "error", "error_code"))
-    if callback or st.query_params.get("signin") == "1":
+    line_verification = st.query_params.get("line_verification")
+    if callback or st.query_params.get("signin") == "1" or line_verification in {"ok", "failed"}:
         st.session_state.journal_mode = "เชื่อมต่อจริง"
     if "signin" in st.query_params:
         del st.query_params["signin"]
@@ -188,6 +192,16 @@ def main():
     if st.session_state.get("next_member") is not None:
         finish_sign_in(settings, st.session_state.next_member)
     sync_browser(settings, callback)
+    if line_verification in {"ok", "failed"}:
+        del st.query_params["line_verification"]
+        if settings.get("line_notifications_enabled"):
+            st.session_state.journal_page = "line"
+            if (member := st.session_state.get("member")) is not None:
+                st.session_state.pop(f"line_preferences_{member.user_id}", None)
+        if line_verification == "ok":
+            st.info("ตรวจชื่อบัญชีในหน้า LINE แล้วกดอนุญาตเมื่อยืนยันว่าเป็นบัญชีของคุณครับ")
+        else:
+            st.warning("เชื่อม LINE ยังไม่สำเร็จ ตรวจว่าเพิ่มเพื่อน Gemini Agent แล้วลองอีกครั้งครับ")
     if notice := st.session_state.pop("account_notice", None):
         st.info(notice)
     show_journal(lambda page: connect(page, settings), public=True, on_mode_change=on_mode_change)

@@ -1,0 +1,154 @@
+"""Self-service LINE preferences for the signed-in Meal Logger account."""
+from urllib.parse import urlsplit
+
+import requests
+import streamlit as st
+
+
+class LinePreferencesError(Exception):
+    """The current request could not be applied."""
+
+
+DELIVERY_HOURS = (18, 19, 20, 21)
+
+
+def _request(settings, member, action, payload=None):
+    try:
+        response = requests.request(
+            "GET" if action == "status" else "POST",
+            settings["supabase_url"] + "/functions/v1/meal-line-daily",
+            params={"action": action},
+            headers={
+                "apikey": settings["publishable_key"],
+                "Authorization": "Bearer " + member.access,
+            },
+            json=payload,
+            timeout=16,
+            allow_redirects=False,
+        )
+        if action == "accept" and response.status_code == 409:
+            raise LinePreferencesError(
+                "คำขอหมดอายุ หรือ LINE นี้เชื่อมกับสมุดอื่นอยู่ ลองตรวจสอบแล้วเชื่อมอีกครั้งครับ"
+            )
+        if response.status_code == 403:
+            raise LinePreferencesError("ตอนนี้ฟีเจอร์ LINE เปิดให้เฉพาะบัญชีทดสอบครับ")
+        response.raise_for_status()
+        data = response.json()
+        if not isinstance(data, dict):
+            raise ValueError("Invalid preferences response")
+        return data
+    except (requests.RequestException, ValueError):
+        raise LinePreferencesError("ติดต่อระบบแจ้งเตือน LINE ไม่ได้ กรุณาลองอีกครั้งครับ") from None
+
+
+def show_line_preferences(settings, member):
+    st.title("รับสรุปทาง LINE")
+    st.write("ส่งยอดโภชนาการของวันนี้เข้าแชตส่วนตัวของคุณ")
+    key = f"line_preferences_{member.user_id}"
+    state = st.session_state.setdefault(key, {})
+    controls, preview = st.columns([3, 2], gap="large")
+    try:
+        if "status" not in state:
+            state["status"] = _request(settings, member, "status")
+        with controls:
+            show_line_controls(settings, member, state)
+        with preview, st.container(border=True):
+            st.subheader("ตัวอย่างข้อความ")
+            st.caption("Gemini Agent · สรุปจากสมุดของคุณวันนี้")
+            totals = state["status"].get("today")
+            if totals and totals.get("meal_count"):
+                st.write(f"บันทึกแล้ว {totals['meal_count']} มื้อ")
+                st.write(f"**{totals['calories']:,.2f} kcal**")
+                st.text(
+                    f"โปรตีน {totals['protein']:g} กรัม · คาร์บ {totals['carbs']:g} กรัม · "
+                    f"ไขมัน {totals['fat']:g} กรัม"
+                )
+            else:
+                st.write("วันนี้ยังไม่มีมื้ออาหารที่บันทึก")
+    except LinePreferencesError as error:
+        st.error(str(error))
+        st.button("ลองโหลดใหม่", key="line_reload")
+
+
+def show_line_controls(settings, member, state):
+    status = state["status"]
+    active = status.get("active_name")
+    pending = status.get("pending_name")
+    with st.container(border=True):
+        st.subheader("บัญชี LINE")
+        if active:
+            st.text(f"เชื่อมแล้ว · {active}")
+            if st.button("ยกเลิกการเชื่อม"):
+                state["status"] = _request(settings, member, "stop", {})
+                state.pop("url", None)
+                st.rerun()
+        elif pending and status.get("pending_version"):
+            st.text(f"บัญชี LINE ที่ยืนยันแล้ว · {pending}")
+            if st.button("อนุญาตให้ส่งสรุปเข้า LINE ของฉัน", type="primary"):
+                state["status"] = _request(settings, member, "accept", {
+                    "confirmed": True, "version": status["pending_version"],
+                })
+                state.pop("url", None)
+                st.rerun()
+        else:
+            st.caption("เชื่อม LINE และเพิ่มเพื่อน Gemini Agent เพื่อรับข้อความส่วนตัว")
+            if st.button("เชื่อม LINE ของฉัน", type="primary"):
+                result = _request(settings, member, "start")
+                url = urlsplit(result.get("url", ""))
+                if (url.scheme, url.netloc, url.path) != (
+                    "https", "access.line.me", "/oauth2/v2.1/authorize"
+                ):
+                    raise LinePreferencesError("เปิดหน้าที่ LINE ใช้ยืนยันบัญชีไม่ได้ครับ")
+                state["url"] = url.geturl()
+            if "url" in state:
+                st.link_button("เปิด LINE เพื่อยืนยันบัญชี", state["url"])
+        if st.button("ตรวจสถานะและยอดวันนี้"):
+            state["status"] = _request(settings, member, "status")
+            st.rerun()
+    if not active:
+        return
+
+    hour = status.get("send_hour")
+    if hour not in DELIVERY_HOURS:
+        hour = 20
+    with st.container(border=True):
+        st.subheader("สรุปประจำวัน")
+        with st.form("line_daily_schedule"):
+            enabled = st.checkbox("เปิดรับสรุปทุกวัน", value=status.get("daily_enabled") is True)
+            selected_hour = st.selectbox(
+                "เวลาส่ง (เวลาไทย)", DELIVERY_HOURS, index=DELIVERY_HOURS.index(hour),
+                format_func=lambda value: f"{value:02d}:00 น.",
+            )
+            if st.form_submit_button("บันทึกเวลา"):
+                state["status"] = _request(settings, member, "preferences", {
+                    "daily_enabled": enabled, "send_hour": selected_hour,
+                })
+                state["notice"] = "บันทึกการตั้งค่าแล้ว"
+                st.rerun()
+        st.caption(
+            f"ตั้งไว้วันละ 1 รอบ เวลา {hour:02d}:00 น."
+            if status.get("daily_enabled") else "ปิดรับสรุปประจำวันอยู่"
+        )
+
+    with st.container(border=True):
+        st.subheader("ส่งสรุปทันที")
+        st.caption("ส่งยอดที่บันทึกถึงตอนนี้ รอบประจำวันจะข้ามวันนี้เมื่อส่งสำเร็จ")
+        sent = status.get("sent_today") is True
+        if st.button("ส่งแล้ววันนี้" if sent else "ส่งตอนนี้", type="primary",
+                     icon=":material/send:", disabled=sent):
+            result = _request(settings, member, "send_now", {})
+            state["status"] = result["preferences"]
+            delivery = result["delivery"]
+            if state["status"].get("sent_today"):
+                state["notice"] = "LINE รับคำขอส่งสรุปแล้ว เปิดแชต Gemini Agent เพื่อตรวจข้อความได้ครับ"
+            elif delivery["status"] in ("line_quota_exhausted", "unverified_free_quota"):
+                state["warning"] = "โควตา LINE ไม่พอ หรือยังตรวจสอบโควตาฟรีไม่ได้"
+            elif delivery["status"] == "sending_disabled":
+                state["warning"] = "ยังไม่ได้เปิดระบบส่งข้อความจริง"
+            else:
+                state["warning"] = "LINE ยังไม่ยืนยันการส่ง ลองตรวจสถานะอีกครั้งก่อนกดส่งซ้ำครับ"
+            st.rerun()
+        if notice := state.pop("notice", None):
+            st.success(notice)
+        if warning := state.pop("warning", None):
+            st.warning(warning)
