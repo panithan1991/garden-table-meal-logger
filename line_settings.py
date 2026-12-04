@@ -1,4 +1,5 @@
 """Self-service LINE preferences for the signed-in Meal Logger account."""
+from time import monotonic
 from urllib.parse import urlsplit
 
 import requests
@@ -12,7 +13,7 @@ class LinePreferencesError(Exception):
 DELIVERY_HOURS = (18, 19, 20, 21)
 
 
-def _request(settings, member, action, payload=None):
+def _request(settings, member, action, payload=None, *, timeout=16):
     try:
         response = requests.request(
             "GET" if action == "status" else "POST",
@@ -23,7 +24,7 @@ def _request(settings, member, action, payload=None):
                 "Authorization": "Bearer " + member.access,
             },
             json=payload,
-            timeout=16,
+            timeout=timeout,
             allow_redirects=False,
         )
         if action == "accept" and response.status_code == 409:
@@ -39,6 +40,28 @@ def _request(settings, member, action, payload=None):
         return data
     except (requests.RequestException, ValueError):
         raise LinePreferencesError("ติดต่อระบบแจ้งเตือน LINE ไม่ได้ กรุณาลองอีกครั้งครับ") from None
+
+
+def line_page_available(settings, member):
+    """Show the LINE destination only after the server verifies the pilot."""
+    if not settings.get("supabase_url") or not settings.get("publishable_key"):
+        return False
+    key = f"line_access_{member.user_id}"
+    now = monotonic()
+    cached = st.session_state.get(key)
+    if cached is not None and now < cached[0]:
+        return cached[1]
+    try:
+        status = _request(settings, member, "status", timeout=4)
+    except LinePreferencesError:
+        st.session_state[key] = (now + 45, False)
+        return False
+    available = "sent_today" in status
+    st.session_state[key] = (now + 45, available)
+    if available:
+        preferences = st.session_state.setdefault(f"line_preferences_{member.user_id}", {})
+        preferences.setdefault("status", status)
+    return available
 
 
 def show_line_preferences(settings, member):

@@ -11,7 +11,7 @@ from accounts import (
 )
 import browser_session as browser
 from google_auth import google_entry
-from line_settings import show_line_preferences
+from line_settings import line_page_available, show_line_preferences
 from journal_ui import ROOT, JournalAccount, show_journal, today_bangkok
 from public_storage import PersonalStore
 
@@ -132,7 +132,7 @@ def connect(page, settings):
                           behavior_rows=store.behavior_rows, recommendation_rows=store.recommendation_rows,
                           recommendation_photos=store.recommendation_photos,
                           line_page=partial(show_line_preferences, settings, current)
-                          if settings.get("line_notifications_enabled") else None)
+                          if line_page_available(settings, current) else None)
 
 
 def finish_sign_in(settings, member):
@@ -194,10 +194,10 @@ def main():
     sync_browser(settings, callback)
     if line_verification in {"ok", "failed"}:
         del st.query_params["line_verification"]
-        if settings.get("line_notifications_enabled"):
-            st.session_state.journal_page = "line"
-            if (member := st.session_state.get("member")) is not None:
-                st.session_state.pop(f"line_preferences_{member.user_id}", None)
+        st.session_state.journal_page = "line"
+        if (member := st.session_state.get("member")) is not None:
+            st.session_state.pop(f"line_preferences_{member.user_id}", None)
+            st.session_state.pop(f"line_access_{member.user_id}", None)
         if line_verification == "ok":
             st.info("ตรวจชื่อบัญชีในหน้า LINE แล้วกดอนุญาตเมื่อยืนยันว่าเป็นบัญชีของคุณครับ")
         else:

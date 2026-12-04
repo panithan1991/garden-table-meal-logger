@@ -54,8 +54,6 @@ def public_settings():
     result["analysis_monthly_limit"] = (
         int(raw_limit) if re.fullmatch(r"[1-9][0-9]{0,17}", raw_limit) else DEFAULT_ANALYSIS_MONTHLY_LIMIT
     )
-    raw_line = section.get("line_notifications_enabled", os.getenv("MEAL_LINE_NOTIFICATIONS_ENABLED", ""))
-    result["line_notifications_enabled"] = str(raw_line).strip().lower() in {"true", "1"}
     result["supabase_url"] = result["supabase_url"].rstrip("/")
     result["auth_ready"] = bool(
         re.fullmatch(r"https://[a-z0-9]{20}\.supabase\.co", result["supabase_url"])
