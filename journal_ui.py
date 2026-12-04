@@ -212,8 +212,6 @@ def record_meal(demo, user_id, state, account):
             if not demo:
                 consent_key = f"consent_{scope}_{photo_hash}"
                 if account.settings.get("auth_ready"):
-                    st.caption("เมื่อส่งรูป คุณยืนยันว่ามีอายุ 18 ปีขึ้นไปและใช้งานจากประเทศไทยตามเงื่อนไขของช่วงทดลอง")
-                    # ขอความยินยอมตามข้อความใหม่ แม้ผู้ใช้จะเปิดรูปนี้ค้างไว้ก่อนอัปเดต
                     consent_key = f"pilot_consent_{scope}_{photo_hash}"
                 consent = st.checkbox(
                     "ฉันยินยอมส่งรูปอาหารจานนี้ให้ Make และ Gemini เพื่อประมาณรายการวัตถุดิบ",
