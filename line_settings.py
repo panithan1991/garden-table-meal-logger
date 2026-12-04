@@ -133,7 +133,10 @@ def show_line_controls(settings, member, state):
                 st.rerun()
         else:
             st.caption("เชื่อม LINE และเพิ่มเพื่อน Gemini Agent เพื่อรับข้อความส่วนตัว")
-            if st.button("เชื่อม LINE ของฉัน", type="primary"):
+            login_ready = status.get("login_ready") is True
+            if not login_ready:
+                st.caption("กำลังตั้งค่า LINE Login คุณบันทึกมื้อตัวอย่างก่อนได้")
+            if st.button("เชื่อม LINE ของฉัน", type="primary", disabled=not login_ready):
                 result = _request(settings, member, "start")
                 url = urlsplit(result.get("url", ""))
                 if (url.scheme, url.netloc, url.path) != (
