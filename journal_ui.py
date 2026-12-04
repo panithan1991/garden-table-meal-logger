@@ -21,6 +21,7 @@ from meal_store import StorageError, top_menus
 from next_meal import recommend_meals
 from nutrition import ImageInputError, NutritionReferenceError, analyze, estimate, prepare_image, sample_result
 from public_storage import MonthlyQuota, MonthlyQuotaExceeded
+from quota_budget import LINE_AI_RESERVE, MAKE_FREE_CREDITS
 
 
 @dataclass(repr=False)
@@ -41,6 +42,7 @@ class JournalAccount:
     recommendation_rows: Callable | None = None
     recommendation_photos: Callable | None = None
     line_page: Callable[[], None] | None = None
+    quota_info: Callable | None = None
 
 
 def escape_markdown(value):
@@ -128,7 +130,7 @@ def selected_photo(demo, scope, state):
 
 def show_monthly_quota(panel, quota):
     summary = (
-        f"**โควตาวิเคราะห์รูปเดือนนี้ของทั้งแอป** · "
+        f"**โควตาวิเคราะห์รูปฟรีเดือนนี้ของทั้งแอป** · "
         f"ใช้ไป **{quota.used:,} จาก {quota.limit:,} ครั้ง** · เหลือ **{quota.remaining:,} ครั้ง**"
     )
     if quota.remaining == 0:
@@ -168,7 +170,24 @@ def record_meal(demo, user_id, state, account):
             st.caption("เมื่อกดวิเคราะห์ รูปที่ลดขนาดแล้วจะถูกส่งไปยัง Make และผู้ให้บริการ Vision AI และรูปย่อจะเก็บในประวัติมื้อส่วนตัว")
             if account.settings.get("live_enabled") and account.monthly_quota is not None:
                 quota_panel = st.empty()
-                st.caption("ทุกบัญชีใช้โควตารวมร่วมกัน เริ่มนับใหม่วันที่ 1 เวลา 00:00 น. ตามเวลาไทย")
+                st.caption(
+                    f"โควตารูปใช้ร่วมกันทุกบัญชีและเริ่มใหม่วันที่ 1 ของเดือน (เวลาไทย) "
+                    f"เผื่องบ Make ไว้ {LINE_AI_RESERVE:,} เครดิตสำหรับ AI สรุปทาง LINE"
+                )
+                make, line_quota = account.quota_info() if account.quota_info else (None, None)
+                if make and make.checked_on <= today_bangkok() < make.resets_on:
+                    st.markdown(
+                        f"**Make Free** · เหลือ **{make.credits:,.2f} / {MAKE_FREE_CREDITS:,} เครดิต** "
+                        f"ตามยอดที่ตรวจเมื่อ {make.checked_on:%d/%m/%Y}"
+                    )
+                else:
+                    st.caption("เครดิต Make Free คงเหลือดูได้ในหน้า Organization ของ Make")
+                if line_quota:
+                    st.markdown(
+                        f"**LINE OA ฟรี** · เหลือ **{line_quota['remaining']:,} / {line_quota['limit']:,} ข้อความ** ในเดือนนี้"
+                    )
+                elif account.quota_info:
+                    st.caption("LINE OA · ยังตรวจยอดข้อความคงเหลือไม่ได้")
                 try:
                     quota = account.monthly_quota()
                 except StorageError as error:

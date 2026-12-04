@@ -8,6 +8,7 @@ import requests
 import streamlit as st
 
 from meal_store import StorageError
+from quota_budget import MakeSnapshot
 
 
 class LinePreferencesError(Exception):
@@ -21,7 +22,7 @@ LOGIN_LINK_LIFETIME = 9 * 60  # Supabase allows 10 minutes to complete the LINE 
 def _request(settings, member, action, payload=None, *, timeout=16):
     try:
         response = requests.request(
-            "GET" if action == "status" else "POST",
+            "GET" if action in {"status", "quota"} else "POST",
             settings["supabase_url"] + "/functions/v1/meal-line-daily",
             params={"action": action},
             headers={
@@ -45,6 +46,31 @@ def _request(settings, member, action, payload=None, *, timeout=16):
         return data
     except (requests.RequestException, ValueError):
         raise LinePreferencesError("ติดต่อระบบแจ้งเตือน LINE ไม่ได้ กรุณาลองอีกครั้งครับ") from None
+
+
+def shared_quota(settings, member):
+    """Read service quotas without requesting a journal or sending LINE."""
+    empty = (None, None)
+    if not settings.get("supabase_url") or not settings.get("publishable_key"):
+        return empty
+    key = f"service_quota_{member.user_id}"
+    now = monotonic()
+    cached = st.session_state.get(key)
+    if cached is not None and now < cached[0]:
+        return cached[1]
+    try:
+        payload = _request(settings, member, "quota", timeout=8)
+    except LinePreferencesError:
+        # A temporary outage must not discard the known, lower photo allocation.
+        result = (cached[1][0], None) if cached is not None else empty
+        st.session_state[key] = (now + 30, result)
+        return result
+    line = payload.get("line")
+    if not isinstance(line, dict) or not all(type(line.get(k)) is int and line[k] >= 0 for k in ("limit", "used", "remaining")):
+        line = None
+    result = (MakeSnapshot.from_payload(payload.get("make")), line)
+    st.session_state[key] = (now + 120, result)
+    return result
 
 
 def line_page_available(settings, member):

@@ -9,6 +9,7 @@ from pymongo.errors import DuplicateKeyError, PyMongoError
 
 from accounts import AccountError, DEFAULT_ANALYSIS_MONTHLY_LIMIT, verified_user
 from meal_store import NUTRIENTS, StorageError, _photo, _request, attach_photo, read_day, save_record, top_menus
+from quota_budget import photo_limit
 
 
 DATABASE = "dads5001_meal_logger"
@@ -64,10 +65,15 @@ def _latest_menu_photo(collection, owner, meal_ids):
 
 
 class PersonalStore:
-    def __init__(self, settings, session):
+    def __init__(self, settings, session, *, quota_info=None):
         self.settings = settings
         self.session = session
         self.monthly_limit = settings.get("analysis_monthly_limit", DEFAULT_ANALYSIS_MONTHLY_LIMIT)
+        self.quota_info = quota_info
+
+    def _photo_limit(self, month):
+        make, _ = self.quota_info() if self.quota_info else (None, None)
+        return photo_limit(self.monthly_limit, month, make)
 
     def _require_owner(self):
         try:
@@ -164,14 +170,15 @@ class PersonalStore:
 
     def monthly_quota(self):
         self._require_owner()
+        month = _quota_month()
         try:
             with atlas_client(self.settings["atlas_uri"]) as client:
                 record = client[DATABASE].vision_usage.find_one(
-                    {"_id": _quota_month()}, {"_id": 0, "total": 1}
+                    {"_id": month}, {"_id": 0, "total": 1}
                 )
         except PyMongoError:
             raise StorageError("ตรวจโควตารายเดือนไม่ได้ กรุณาลองอีกครั้ง") from None
-        return MonthlyQuota(limit=self.monthly_limit, used=record["total"] if record else 0)
+        return MonthlyQuota(limit=self._photo_limit(month), used=record["total"] if record else 0)
 
     def reserve(self):
         """Reserve each attempted Make invocation atomically before transmitting the photo."""
@@ -179,6 +186,7 @@ class PersonalStore:
             raise StorageError("การวิเคราะห์ภาพยังไม่เปิดใช้งาน")
         self._require_owner()
         month = _quota_month()
+        limit = self._photo_limit(month)
         try:
             with atlas_client(self.settings["atlas_uri"]) as client:
                 quotas = client[DATABASE].vision_usage
@@ -189,7 +197,7 @@ class PersonalStore:
                     pass
                 # ตรวจยอดรวมและจองสิทธิ์ในการเขียนครั้งเดียว
                 reserved = quotas.find_one_and_update(
-                    {"_id": month, "total": {"$lt": self.monthly_limit}},
+                    {"_id": month, "total": {"$lt": limit}},
                     {"$inc": {"total": 1}},
                     projection={"_id": 0, "total": 1},
                     return_document=ReturnDocument.AFTER,
@@ -198,4 +206,4 @@ class PersonalStore:
             raise StorageError("ตรวจโควตารายเดือนไม่ได้ กรุณาลองอีกครั้ง") from None
         if reserved is None:
             raise MonthlyQuotaExceeded("โควตาวิเคราะห์รูปรายเดือนหมดแล้ว")
-        return MonthlyQuota(limit=self.monthly_limit, used=reserved["total"])
+        return MonthlyQuota(limit=limit, used=reserved["total"])

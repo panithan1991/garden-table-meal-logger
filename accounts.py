@@ -9,8 +9,8 @@ import requests
 import streamlit as st
 from streamlit.errors import StreamlitSecretNotFoundError
 
+from quota_budget import DEFAULT_ANALYSIS_MONTHLY_LIMIT
 
-DEFAULT_ANALYSIS_MONTHLY_LIMIT = 333
 DISPLAY_NAME_MAX_LENGTH = 40
 DISPLAY_NAME_KEY = "garden_display_name"
 
