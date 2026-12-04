@@ -1,6 +1,8 @@
 """Meal Logger: an offline demo and a separate, authenticated personal journal."""
 from functools import partial
 from secrets import token_hex
+from urllib.parse import urlsplit
+from uuid import NAMESPACE_URL, uuid5
 
 import streamlit as st
 
@@ -12,7 +14,8 @@ from accounts import (
 import browser_session as browser
 from google_auth import google_entry
 from line_settings import line_page_available, show_line_preferences
-from journal_ui import ROOT, JournalAccount, show_journal, today_bangkok
+from journal_ui import ROOT, SAMPLE, JournalAccount, meal_photo, show_journal, today_bangkok
+from nutrition import estimate, prepare_image, sample_result
 from public_storage import PersonalStore
 
 
@@ -104,6 +107,20 @@ def profile_form(settings, current, surface):
             st.rerun()
 
 
+def save_line_sample(store):
+    owner = store.session.user_id
+    project = urlsplit(store.settings["supabase_url"]).hostname.split(".", 1)[0]
+    today = today_bangkok().isoformat()
+    meal = estimate(sample_result(), {}, demo=True)
+    meal.update(
+        id=str(uuid5(NAMESPACE_URL, f"meal-logger-line-demo:{project}:{owner}:{today}")),
+        user_id=owner, meal_date=today, meal_type="ของว่าง",
+        menu_name="แอปเปิล (มื้อตัวอย่าง LINE)",
+        photo_jpeg=meal_photo(prepare_image(SAMPLE.read_bytes())),
+    )
+    return store.save(meal)
+
+
 def connect(page, settings):
     current = st.session_state.get("member")
     marker = st.session_state.get("browser_marker")
@@ -131,7 +148,7 @@ def connect(page, settings):
                           weekly_rows=store.weekly_rows, favorite_menus=store.favorite_menus,
                           behavior_rows=store.behavior_rows, recommendation_rows=store.recommendation_rows,
                           recommendation_photos=store.recommendation_photos,
-                          line_page=partial(show_line_preferences, settings, current)
+                          line_page=partial(show_line_preferences, settings, current, partial(save_line_sample, store))
                           if line_page_available(settings, current) else None)
 
 

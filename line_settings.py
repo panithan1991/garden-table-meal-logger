@@ -1,9 +1,13 @@
 """Self-service LINE preferences for the signed-in Meal Logger account."""
 from time import monotonic
+from datetime import datetime
 from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo
 
 import requests
 import streamlit as st
+
+from meal_store import StorageError
 
 
 class LinePreferencesError(Exception):
@@ -64,7 +68,7 @@ def line_page_available(settings, member):
     return available
 
 
-def show_line_preferences(settings, member):
+def show_line_preferences(settings, member, save_sample=None):
     st.title("รับสรุปทาง LINE")
     st.write("ส่งยอดโภชนาการของวันนี้เข้าแชตส่วนตัวของคุณ")
     key = f"line_preferences_{member.user_id}"
@@ -88,6 +92,20 @@ def show_line_preferences(settings, member):
                 )
             else:
                 st.write("วันนี้ยังไม่มีมื้ออาหารที่บันทึก")
+            if save_sample is not None:
+                today = datetime.now(ZoneInfo("Asia/Bangkok")).date().isoformat()
+                saved_today = state.get("sample_saved_on") == today
+                if st.button("บันทึกแอปเปิลตัวอย่าง 1 มื้อ", disabled=saved_today):
+                    try:
+                        save_sample()
+                    except (StorageError, ValueError, OSError):
+                        st.error("ยังบันทึกมื้อตัวอย่างไม่ได้ กรุณาลองใหม่ครับ")
+                    else:
+                        state["sample_saved_on"] = today
+                        state["status"] = _request(settings, member, "status")
+                        st.rerun()
+                if saved_today:
+                    st.success("บันทึกแอปเปิลตัวอย่างในสมุดแล้ว")
     except LinePreferencesError as error:
         st.error(str(error))
         st.button("ลองโหลดใหม่", key="line_reload")
