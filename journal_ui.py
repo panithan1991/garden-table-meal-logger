@@ -17,7 +17,7 @@ from PIL import Image
 import garden
 from diary import example_meals, recommendation_picture, show_meals
 from meal_insights import show_behavior, show_favorites, show_week
-from meal_store import StorageError, top_menus
+from meal_store import StorageError, favorite_menu_groups
 from next_meal import recommend_meals
 from nutrition import ImageInputError, NutritionReferenceError, analyze, estimate, prepare_image, sample_result
 from quota_budget import MAKE_FREE_CREDITS
@@ -439,8 +439,14 @@ def insights_page(demo, user_id, account, page):
             weekly = rows if demo else account.weekly_rows(end_day)
             show_week(weekly, end_day, preferences(user_id)["goals"]["total_calories"])
         else:
-            ranked = top_menus(rows) if demo else account.favorite_menus()
-            show_favorites(ranked)
+            if demo:
+                ranked, groups = favorite_menu_groups(rows)
+                thumbnails = {name: next((meal["thumbnail"] for meal in meals if meal.get("thumbnail")), None)
+                              for name, meals in groups.items()}
+                show_favorites(ranked, demo_thumbnails=thumbnails)
+            else:
+                ranked, photos = account.favorite_menus()
+                show_favorites(ranked, photos=photos)
     except StorageError:
         st.error("โหลดประวัติมื้ออาหารไม่ได้ กรุณาลองอีกครั้ง")
         st.button("ลองโหลดใหม่", key="retry_insights")

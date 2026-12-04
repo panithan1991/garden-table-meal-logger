@@ -1,6 +1,7 @@
 """Exercise the live dashboard paths with local Supabase/Atlas responses."""
 
 import sys
+from contextlib import nullcontext
 from datetime import timedelta
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -51,9 +52,13 @@ def test_owner_history_photo_date_and_goal_survive_navigation_and_logout(monkeyp
         assert params["user_id"] == f"eq.{owner}"
         return [r for r in rows if r["user_id"] == owner and params["meal_date"] == f"eq.{r['meal_date']}"]
 
-    def query_mongo(query):
-        return [docs[key] for key in query["_id"]["$in"]
-                if docs[key]["summary"]["user_id"] == query["summary.user_id"]]
+    def query_mongo(query, projection=None, **options):
+        matching = [docs[key] for key in query["_id"]["$in"]
+                    if docs[key]["summary"]["user_id"] == query["summary.user_id"]]
+        if projection is None:
+            return matching
+        assert query["details.photo_jpeg"] == {"$type": "string"}
+        return nullcontext([doc for doc in matching if "photo_jpeg" in doc["details"]])
 
     def query_insights(method, endpoint, headers, params):
         owner = members[headers["Authorization"].removeprefix("Bearer ")].user_id
@@ -97,6 +102,7 @@ def test_owner_history_photo_date_and_goal_survive_navigation_and_logout(monkeyp
     assert "285 kcal" not in output()
     app.selectbox(key="mobile_destination").set_value("favorites").run()
     assert not app.exception and "ซุปเห็ด" in output() and "สลัดฟักทอง" not in output()
+    assert photo in output()
     app.button(key="nav_overview").click().run()
     assert any(x.label == "เพิ่มรูปให้มื้อที่บันทึกแล้ว" for x in app.expander)
     owner = members["Rose"].user_id
@@ -127,3 +133,4 @@ def test_owner_history_photo_date_and_goal_survive_navigation_and_logout(monkeyp
     assert app.number_input(key=f"goal_{members['Basil'].user_id}_total_calories").value == 2000
     app.button(key="nav_favorites").click().run()
     assert not app.exception and "สลัดฟักทอง" in output() and "ซุปเห็ด" not in output()
+    assert photo not in output()

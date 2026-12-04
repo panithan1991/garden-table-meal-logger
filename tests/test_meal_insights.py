@@ -28,11 +28,20 @@ def test_seven_dates_across_new_year_with_unlogged_and_zero_calorie_days():
 
 
 def test_favorite_names_are_displayed_as_text():
+    from journal_ui import meal_photo
+
+    saved = meal_photo((Path(__file__).resolve().parents[1] / "assets/banana.jpg").read_bytes())
+    name = "ข้าว <b>ไข่</b> & ผัก"
     with patch("meal_insights.st") as view:
-        show_favorites([("ข้าว <b>ไข่</b> & ผัก", 3)])
+        show_favorites([(name, 3), ("แอปเปิล", 2), ("ต้มจืด", 1)],
+                       photos={name: saved, "ต้มจืด": "invalid"},
+                       demo_thumbnails={"แอปเปิล": "apple.png"})
     html = view.html.call_args.args[0]
     assert "ข้าว &lt;b&gt;ไข่&lt;/b&gt; &amp; ผัก" in html
     assert "3 ครั้ง" in html
+    assert f'src="data:image/jpeg;base64,{saved}"' in html
+    assert 'src="data:image/png;base64,' in html
+    assert 'gt-favorite-placeholder">ไม่มีรูป' in html
 
 
 def test_behavior_means_count_distinct_logged_dates_and_use_macro_energy():

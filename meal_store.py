@@ -68,20 +68,37 @@ def _request(method, endpoint, headers, **kwargs):
         return rows
 
 
+def _menu_label(value):
+    name = " ".join(unicodedata.normalize("NFC", value).split())
+    # รวมสองคำสะกดของกะเพรา โดยยังคงชื่ออาหารอย่าง “กระเพาะปลา”
+    return re.sub(r"กระเพร?า(?!ะ)", "กะเพรา", name)
+
+
 def top_menus(rows):
     """Group spelling variants for ranking while preserving the original meal records."""
     counts = Counter()
     labels = {}
     for row in rows:
-        name = " ".join(unicodedata.normalize("NFC", row["menu_name"]).split())
-        # รวมสองคำสะกดของกะเพรา โดยยังคงชื่ออาหารอย่าง “กระเพาะปลา”
-        name = re.sub(r"กระเพร?า(?!ะ)", "กะเพรา", name)
+        name = _menu_label(row["menu_name"])
         if name:
             key = name.casefold()
             counts[key] += 1
             labels[key] = min(labels.get(key, name), name)
     ranked = sorted(counts, key=lambda key: (-counts[key], key))
     return [(labels[key], counts[key]) for key in ranked[:5]]
+
+
+def favorite_menu_groups(rows):
+    """Return the ranking and matching meals for its five displayed names."""
+    history = list(rows)
+    ranked = top_menus(history)
+    labels = {name.casefold(): name for name, _ in ranked}
+    groups = {name: [] for name, _ in ranked}
+    for row in history:
+        name = labels.get(_menu_label(row["menu_name"]).casefold())
+        if name is not None:
+            groups[name].append(row)
+    return ranked, groups
 
 
 # ตรวจว่ารายละเอียดและยอดสรุปจากสองฐานเป็นมื้อเดียวกัน

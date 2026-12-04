@@ -6,7 +6,7 @@ from pymongo import MongoClient
 from pymongo.errors import PyMongoError
 
 from accounts import AccountError, verified_user
-from meal_store import NUTRIENTS, StorageError, _photo, _request, attach_photo, read_day, save_record, top_menus
+from meal_store import NUTRIENTS, StorageError, _photo, _request, attach_photo, favorite_menu_groups, read_day, save_record
 
 
 DATABASE = "dads5001_meal_logger"
@@ -102,7 +102,16 @@ class PersonalStore:
         ))
 
     def favorite_menus(self):
-        return top_menus(self._analytics_rows(("menu_name",)))
+        ranked, groups = favorite_menu_groups(self._analytics_rows(("id", "menu_name", "meal_date")))
+        meal_ids = {
+            name: [row["id"] for row in sorted(rows, key=lambda row: (row["meal_date"], row["id"]), reverse=True)]
+            for name, rows in groups.items()
+        }
+        try:
+            photos = self._saved_menu_photos(meal_ids)
+        except StorageError:
+            photos = {}
+        return ranked, photos
 
     def recommendation_rows(self, end_day: date):
         """Rank using lightweight owner summaries; use their IDs to fetch selected photos."""
@@ -113,6 +122,9 @@ class PersonalStore:
         """Return at most one valid saved JPEG for each recommended historical dish."""
         if len(meal_ids_by_name) > 3:
             raise ValueError("Expected at most three recommended dishes")
+        return self._saved_menu_photos(meal_ids_by_name)
+
+    def _saved_menu_photos(self, meal_ids_by_name):
         groups = {name: [value for value in ids if isinstance(value, str) and value]
                   for name, ids in meal_ids_by_name.items() if ids}
         if not any(groups.values()):

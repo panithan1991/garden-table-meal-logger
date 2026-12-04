@@ -6,8 +6,9 @@ from html import escape
 
 import streamlit as st
 
+from diary import demo_thumbnail_url
 from garden import MACROS, MONTHS
-from meal_store import StorageError
+from meal_store import StorageError, _photo
 
 
 _STYLES = """
@@ -31,18 +32,25 @@ _STYLES = """
   color:var(--gt-muted);font-size:.85rem;}
 .gt-insights .gt-key i {display:inline-block;height:.9rem;border-left:2px dashed #324b53;}
 .gt-insights ol {margin:0;padding:0;list-style:none;}
-.gt-insights li {display:grid;grid-template-columns:2.4rem minmax(0,1fr) auto;gap:.8rem;
-  align-items:center;padding:.9rem 0;margin:0;border-top:1px solid #e4edef;}
+.gt-insights li {display:grid;grid-template-columns:2.2rem 3.5rem minmax(0,1fr) auto;gap:.8rem;
+  align-items:center;padding:.65rem 0;margin:0;border-top:1px solid #e4edef;}
 .gt-insights li:first-child {padding-top:0;border-top:0;}
 .gt-insights li:last-child {padding-bottom:0;}
 .gt-insights .gt-place {display:grid;place-items:center;width:2.2rem;height:2.2rem;
   border-radius:50%;background:#e0f2ee;color:#005853;font-weight:700;}
+.gt-insights .gt-favorite-photo {display:block;width:100%;height:2.75rem;object-fit:cover;
+  border-radius:.55rem;background:#edf4f3;}
+.gt-insights .gt-favorite-placeholder {display:grid;place-items:center;
+  color:#50686c;font-size:.72rem;white-space:nowrap;}
 .gt-insights .gt-menu {overflow-wrap:anywhere;}
 .gt-insights .gt-count {white-space:nowrap;color:#425963;font-variant-numeric:tabular-nums;}
 @media(max-width:480px) {
   .gt-insights th:first-child {width:3.8rem;} .gt-insights .gt-result {width:5.5rem;}
   .gt-insights td,.gt-insights .gt-day {font-size:.86rem;}
-  .gt-insights li {gap:.55rem;}
+  .gt-insights li {grid-template-columns:1.8rem 3rem minmax(0,1fr) auto;gap:.5rem;}
+  .gt-insights .gt-place {width:1.8rem;height:1.8rem;font-size:.88rem;}
+  .gt-insights .gt-favorite-photo {height:2.4rem;}
+  .gt-insights .gt-count {font-size:.88rem;}
 }
 </style>
 """
@@ -109,7 +117,19 @@ def show_week(rows, end_day, calorie_goal=None):
             + "".join(lines) + "</tbody></table>" + key + "</div>")
 
 
-def show_favorites(ranked):
+def _favorite_thumbnail(photo, example):
+    src = demo_thumbnail_url(example) if example else ""
+    if photo:
+        try:
+            src = "data:image/jpeg;base64," + _photo(photo)
+        except StorageError:
+            pass
+    if src:
+        return f'<img class="gt-favorite-photo" src="{src}" alt="" loading="lazy">'
+    return '<span class="gt-favorite-photo gt-favorite-placeholder">ไม่มีรูป</span>'
+
+
+def show_favorites(ranked, *, photos=None, demo_thumbnails=None):
     st.title("เมนูโปรด")
     st.caption("5 เมนูที่บันทึกบ่อยที่สุดจากประวัติทั้งหมด · นับหนึ่งครั้งต่อมื้อ")
     if not ranked:
@@ -117,8 +137,12 @@ def show_favorites(ranked):
         return
 
     items = []
+    photos = photos or {}
+    demo_thumbnails = demo_thumbnails or {}
     for index, (name, count) in enumerate(ranked[:5], start=1):
+        thumbnail = _favorite_thumbnail(photos.get(name), demo_thumbnails.get(name))
         items.append(f'<li><span class="gt-place" aria-hidden="true">{index}</span>'
+                     f'{thumbnail}'
                      f'<strong class="gt-menu">{escape(name)}</strong>'
                      f'<span class="gt-count">{int(count):,} ครั้ง</span></li>')
     st.html(_STYLES + '<div class="gt-insights" lang="th"><ol aria-label="อันดับเมนูที่บันทึกบ่อย">'

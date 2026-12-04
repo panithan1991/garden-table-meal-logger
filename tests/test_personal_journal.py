@@ -247,15 +247,19 @@ def test_favorites_include_older_pages_and_have_deterministic_ties():
     current = member()
     store = PersonalStore({"supabase_url": "https://example.invalid", "publishable_key": "public"}, current)
     names = ["ข้าวต้ม", " Rice   Soup ", "z", "d", "b", "a", "c", "ข้าวต้ม", "rice soup"]
-    rows = [{"id": str(i), "menu_name": name} for i, name in enumerate(names)]
+    rows = [{"id": str(i), "menu_name": name,
+             "meal_date": "2026-11-29" if i < 6 else "2026-11-28"} for i, name in enumerate(names)]
     with patch("public_storage.verified_user", return_value=(current.user_id, current.email)), \
-         patch("public_storage._request", side_effect=[rows[:6], rows[6:], []]) as request:
-        favorites = store.favorite_menus()
+         patch("public_storage._request", side_effect=[rows[:6], rows[6:], []]) as request, \
+         patch.object(store, "_saved_menu_photos", return_value={"Rice Soup": "saved-jpeg"}) as photos:
+        favorites, pictures = store.favorite_menus()
     assert favorites == [("Rice Soup", 2), ("ข้าวต้ม", 2), ("a", 1), ("b", 1), ("c", 1)]
+    assert pictures == {"Rice Soup": "saved-jpeg"}
+    photos.assert_called_once_with({"Rice Soup": ["1", "8"], "ข้าวต้ม": ["0", "7"], "a": ["5"], "b": ["4"], "c": ["6"]})
     assert top_menus(reversed(rows)) == favorites
     assert top_menus([]) == []
     for call in request.call_args_list:
-        assert call.kwargs["params"]["select"] == "id,menu_name"
+        assert call.kwargs["params"]["select"] == "id,menu_name,meal_date"
         assert call.kwargs["params"]["user_id"] == "eq." + current.user_id
         assert "and" not in call.kwargs["params"]
 
