@@ -43,11 +43,18 @@ class Images(HTMLParser):
 def test_every_starter_shows_its_own_decodable_local_picture():
     names = [name for row in MENU_PHOTO_TILES for name in row]
     assert set(names) == {meal["menu_name"] for meal in STARTER_MENUS}
+    import json
+
+    credits_file = Path(__file__).resolve().parents[1] / "assets" / "next-meal-photo-credits.json"
+    credits = json.loads(credits_file.read_text(encoding="utf-8"))
+    assert list(credits) == names
     thumbs = set()
     for name in names:
         html = recommendation_picture(name)
         src, = Images(html).sources
         assert "ภาพประกอบ" in html and name in html and src.startswith("data:image/webp;base64,")
+        assert credits[name]["source"] in html
+        assert credits[name]["license_url"] in html
         raw = base64.b64decode(src.split(",", 1)[1], validate=True)
         with Image.open(io.BytesIO(raw)) as image:
             image.load()

@@ -25,6 +25,54 @@ from public_storage import PersonalStore, atlas_client
 from quota_budget import MakeSnapshot
 
 
+def test_line_connect_opens_oauth_from_the_first_button_and_refreshes_expired_links(monkeypatch):
+    now = [1000]
+    starts = []
+    status = {"sent_today": False, "login_ready": True}
+    destination = "https://access.line.me/oauth2/v2.1/authorize?state="
+    monkeypatch.setattr(line_settings, "monotonic", lambda: now[0])
+
+    def request(settings, member, action, payload=None):
+        if action == "status":
+            return status.copy()
+        assert action == "start"
+        starts.append(destination + str(len(starts) + 1))
+        return {"url": starts[-1]}
+
+    def screen():
+        from types import SimpleNamespace
+        from line_settings import show_line_preferences
+
+        show_line_preferences({}, SimpleNamespace(user_id="tester"))
+
+    monkeypatch.setattr(line_settings, "_request", request)
+    app = AppTest.from_function(screen).run()
+    assert not app.exception
+    assert any("3.02 เครดิต" in item.value and "0 เครดิต Make" in item.value for item in app.caption)
+    link, = app.get("link_button")
+    assert link.proto.label == "เชื่อม LINE ของฉัน"
+    assert link.proto.type == "primary"
+    assert link.proto.url == destination + "1"
+    assert not any(button.label == link.proto.label for button in app.button)
+
+    app.run()
+    assert starts == [destination + "1"]
+    now[0] += 600
+    app.run()
+    assert app.get("link_button")[0].proto.url == destination + "2"
+
+    next(button for button in app.button if button.label == "สร้างลิงก์ยืนยันใหม่").click().run()
+    assert app.get("link_button")[0].proto.url == destination + "3"
+
+    status.update(pending_name="Nat", pending_version="verified-state")
+    now[0] += 600
+    app.run()
+    assert not app.exception
+    assert not app.get("link_button")
+    assert any(button.label == "อนุญาตให้ส่งสรุปเข้า LINE ของฉัน" for button in app.button)
+    assert len(starts) == 3
+
+
 def test_new_line_user_can_consent_and_send_manually_without_daily_controls(monkeypatch):
     calls = []
     send_count = 0

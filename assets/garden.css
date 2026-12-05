@@ -148,6 +148,7 @@
   position:absolute;bottom:.45rem;right:.5rem;background:#133737e8;color:white;
   border-radius:.3rem;padding:.12rem .45rem;font-size:.73rem;line-height:1.5;
 }
+.next-meal-photo figcaption a {color:inherit;text-decoration:underline;}
 .next-meal-no-photo {
   display:grid;place-content:center;background:#eef3f2;color:var(--gt-muted);font-size:.86rem;
 }

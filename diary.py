@@ -2,6 +2,7 @@
 
 import base64
 import io
+import json
 from functools import lru_cache
 from html import escape
 from pathlib import Path
@@ -61,6 +62,27 @@ def _catalog_photo(row, column):
     return "data:image/webp;base64," + base64.b64encode(output.getvalue()).decode("ascii")
 
 
+@lru_cache(maxsize=1)
+def _catalog_photo_credits():
+    return json.loads((ASSETS / "next-meal-photo-credits.json").read_text(encoding="utf-8"))
+
+
+def _catalog_photo_caption(name):
+    credit = _catalog_photo_credits()[name]
+    source = escape(credit["source"], quote=True)
+    license_url = escape(credit["license_url"], quote=True)
+    license_name = escape(credit["license"])
+    detail = escape(
+        f'{credit["title"]} · {credit["author"]} · {credit["note"]} · {credit["changes"]}',
+        quote=True,
+    )
+    return (
+        f'ภาพประกอบ · <a href="{source}" title="{detail}" aria-label="{detail}" '
+        f'target="_blank" rel="noopener noreferrer">เครดิต</a> · '
+        f'<a href="{license_url}" target="_blank" rel="noopener noreferrer">{license_name}</a>'
+    )
+
+
 def recommendation_picture(name, *, saved_jpeg=None, demo_filename=None):
     src, label = "", ""
     if saved_jpeg:
@@ -76,7 +98,7 @@ def recommendation_picture(name, *, saved_jpeg=None, demo_filename=None):
         for row, names in enumerate(MENU_PHOTO_TILES):
             if name in names:
                 src = _catalog_photo(row, names.index(name))
-                label = "ภาพประกอบ"
+                label = _catalog_photo_caption(name)
                 break
     if not src:
         return '<div class="next-meal-no-photo">ยังไม่มีรูปสำหรับเมนูนี้</div>'
