@@ -1,7 +1,7 @@
 """Rank personal meals and fill unused places from twelve offline serving examples."""
 from collections import defaultdict
 from datetime import date
-from math import isfinite
+from math import isclose, isfinite
 import re
 from statistics import mean
 import unicodedata
@@ -52,21 +52,25 @@ def _amount(value):
     return value if isfinite(value) and value >= 0 else None
 
 
-def _meal_targets(daily_rows, goals):
-    """Scale the known daily gaps together, to at most a third of a daily goal per meal."""
+def _daily_gaps(daily_rows, goals):
     if not daily_rows:
         return {}
-    targets = {}
+    gaps = {}
     for field in FIELDS:
         goal = _amount(goals.get(field))
         amounts = [row[field] for row in daily_rows]
         if goal and None not in amounts:
-            targets[field] = (goal, max(0, goal - sum(amounts)))
-    largest_gap = max((gap / goal for goal, gap in targets.values()), default=0)
+            gaps[field] = (goal, max(0, goal - sum(amounts)))
+    return gaps
+
+
+def _meal_targets(gaps):
+    """Scale the known daily gaps together, to at most a third of a daily goal per meal."""
+    largest_gap = max((gap / goal for goal, gap in gaps.values()), default=0)
     if largest_gap == 0:
         return {}
     scale = min(1, (1 / 3) / largest_gap)
-    return {field: (goal, gap * scale) for field, (goal, gap) in targets.items()}
+    return {field: (goal, gap * scale) for field, (goal, gap) in gaps.items()}
 
 
 def _fit(candidate, targets):
@@ -84,7 +88,7 @@ def _fit(candidate, targets):
 
 
 def recommend_meals(history_rows, goals, day):
-    """Return three distinct dishes. The caller supplies this journal's rows only."""
+    """Return three distinct dishes, or no dishes when today's goals are all met."""
     grouped = defaultdict(list)
     photo_records = defaultdict(list)
     daily = []
@@ -106,7 +110,11 @@ def recommend_meals(history_rows, goals, day):
             if isinstance(meal_id, str) and meal_id.strip():
                 photo_records[key].append((meal_day, meal_id))
 
-    targets = _meal_targets(daily, goals)
+    gaps = _daily_gaps(daily, goals)
+    if len(gaps) == len(FIELDS) and all(isclose(gap, 0, abs_tol=1e-9) for _, gap in gaps.values()):
+        return []
+
+    targets = _meal_targets(gaps)
     history = []
     for observations in grouped.values():
         name = min(label for label, _ in observations)
@@ -134,7 +142,7 @@ def recommend_meals(history_rows, goals, day):
     if focus is None and targets.get("total_calories", (0, 0))[1] > 0:
         focus = "total_calories"
     if focus:
-        remaining = targets[focus][0] - sum(row[focus] for row in daily)
+        _, remaining = gaps[focus]
         unit = "kcal" if focus == "total_calories" else "กรัม"
         label = MACROS.get(focus, "พลังงาน")
     for candidate in selected:

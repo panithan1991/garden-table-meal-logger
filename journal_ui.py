@@ -351,6 +351,9 @@ def show_next_meals(history, goals, today, *, fetch_photos=None, demo_thumbnails
         st.button("ลองอ่านประวัติอีกครั้ง", key="retry_next_meals")
         options = recommend_meals([], goals, today)
     else:
+        if not options:
+            st.success("วันนี้ถึงเป้าครบแล้ว")
+            return
         if all(item["source"] == "starter" for item in options):
             st.caption("เริ่มจาก 3 ไอเดียนี้ เมื่อคุณบันทึกมื้ออาหารแล้ว ระบบจะเลือกจากเมนูที่เคยกินก่อน")
     photo_ids = {item["menu_name"]: item["photo_meal_ids"] for item in options if item.get("photo_meal_ids")}

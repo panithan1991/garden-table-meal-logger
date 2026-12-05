@@ -246,6 +246,27 @@ def test_next_meal_dashboard_uses_only_saved_demo_meals_and_never_analyzes():
         analyze.assert_not_called()
 
 
+def test_next_meal_dashboard_replaces_cards_when_all_daily_goals_are_met():
+    from journal_ui import today_bangkok
+
+    today = today_bangkok().isoformat()
+    row = dict(banana("demo-user"), meal_date=today, total_calories=2000,
+               protein_g=75, carbs_g=250, fat_g=65)
+    app = AppTest.from_file(str(ROOT / "app.py")).run()
+    app.session_state["demo_meals"] = {"mine": row}
+    app.toggle(key="next_meal_demo-user").set_value(True).run()
+    assert not app.exception
+    assert [item.value for item in app.success] == ["วันนี้ถึงเป้าครบแล้ว"]
+    assert not any('class="next-meal-option"' in item.proto.body for item in app.get("html"))
+
+    app.session_state["demo_meals"] = {"mine": dict(row, total_calories=1999)}
+    app.run()
+    assert not app.exception
+    assert not app.success
+    cards = next(item.proto.body for item in app.get("html") if "สามเมนูสำหรับมื้อถัดไป" in item.proto.body)
+    assert cards.count('class="next-meal-option"') == 3
+
+
 def test_weekly_summary_read_scopes_dates_and_paginates_without_photos():
     current = member()
     store = PersonalStore({"supabase_url": "https://example.invalid", "publishable_key": "public"}, current)

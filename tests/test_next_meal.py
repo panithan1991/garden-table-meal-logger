@@ -71,6 +71,30 @@ def test_logged_day_ranks_close_protein_fit_above_a_starchy_dish():
     assert picks.index("ปลากับผัก") < picks.index("มันอบ")
 
 
+@pytest.mark.parametrize("fat", [30, 34])
+def test_all_daily_goals_at_or_above_target_suppress_recommendations(fat):
+    rows = [
+        meal("มื้อแรก", day=DAY, kcal=900, protein=35, carbs=120, fat=fat),
+        meal("มื้อที่สอง", day=DAY, kcal=1100, protein=40, carbs=130, fat=35),
+    ]
+    assert recommend_meals(iter(rows), GOALS, DAY) == []
+
+
+@pytest.mark.parametrize("field", GOALS)
+@pytest.mark.parametrize("invalid", [False, True])
+def test_each_goal_needs_a_complete_total_at_target(field, invalid):
+    row = meal("วันนี้", day=DAY, kcal=2000, protein=75, carbs=250, fat=65)
+    row[field] = None if invalid else GOALS[field] - 1
+    earlier = meal("เมื่อวาน", day=YESTERDAY, kcal=3000, protein=120, carbs=300, fat=90)
+    assert len(recommend_meals([row, earlier], GOALS, DAY)) == 3
+
+
+def test_missing_daily_goal_does_not_count_as_met():
+    row = meal("วันนี้", day=DAY, kcal=2000, protein=75, carbs=250, fat=65)
+    goals = {field: value for field, value in GOALS.items() if field != "fat_g"}
+    assert len(recommend_meals([row], goals, DAY)) == 3
+
+
 def test_missing_nutrition_is_not_presented_as_an_estimated_zero():
     rows = [dict(menu_name="แกงเห็ด", meal_date=YESTERDAY.isoformat(), total_calories="210")]
     pick = recommend_meals(rows, GOALS, DAY)[0]
